@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: ${DB_VERIFY_URL:jdbc:mysql://127.0.0.1:3306/stockflow_verify?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    username: ${DB_VERIFY_RUNTIME_USERNAME:stockflow_verify_runtime}
+    password: ${DB_VERIFY_RUNTIME_PASSWORD:}
+  flyway:
+    user: ${DB_VERIFY_MIGRATION_USERNAME:stockflow_verify_migrator}
+    password: ${DB_VERIFY_MIGRATION_PASSWORD:}
+stockflow:
+  test:
+    database: ${STOCKFLOW_TEST_DATABASE:stockflow_verify}

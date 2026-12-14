@@ -1,0 +1,392 @@
+<main class="page">
+  <header class="page-head" [class.sf-contextual-page-header]="mode !== 'list'">
+    <div>
+      <p class="eyebrow">SALES & FULFILLMENT</p>
+      <h1>
+        {{
+          mode === 'list'
+            ? 'Sales orders'
+            : mode === 'new'
+              ? 'Create sales order'
+              : mode === 'dispatch'
+                ? 'Dispatch order'
+                : 'Sales order details'
+        }}
+      </h1>
+      <p class="muted">
+        {{
+          mode === 'new'
+            ? 'Create a draft using active customers, products and eligible warehouses.'
+            : mode === 'list'
+              ? searchLimitation
+              : 'Order and stock changes are confirmed by the server.'
+        }}
+      </p>
+    </div>
+    <div *ngIf="mode === 'list' && mayManage()" class="sf-page-header-actions">
+      <a routerLink="/sales-orders/new" class="primary">New sales order</a>
+    </div>
+    <app-context-back-button></app-context-back-button>
+  </header>
+  <div class="alert error" *ngIf="error()" role="alert">{{ error() }}</div>
+  <div class="alert success" *ngIf="notice()">{{ notice() }}</div>
+  <section *ngIf="mode === 'list'" class="panel">
+    <div class="toolbar">
+      <label
+        >Status
+        <select
+          [value]="filterStatus()"
+          (change)="filterStatus.set($any($event.target).value); page.set(0); loadList()"
+        >
+          <option value="">All statuses</option>
+          <option
+            *ngFor="
+              let s of [
+                'DRAFT',
+                'PENDING_APPROVAL',
+                'APPROVED',
+                'CONFIRMED',
+                'PARTIALLY_DISPATCHED',
+                'DISPATCHED',
+                'CANCELLED',
+                'PARTIALLY_CANCELLED',
+                'REJECTED',
+              ]
+            "
+            [value]="s"
+          >
+            {{ statusLabel(s) }}
+          </option>
+        </select></label
+      ><label
+        >Warehouse
+        <select
+          [value]="filterWarehouse()"
+          (change)="filterWarehouse.set($any($event.target).value); page.set(0); loadList()"
+        >
+          <option *ngIf="canReadAll()" value="">All accessible warehouses</option>
+          <option *ngFor="let w of warehouses()" [value]="w.id">
+            {{ w.warehouseCode }} · {{ w.name }}
+          </option>
+        </select></label
+      ><button class="secondary" (click)="loadList()">Refresh</button>
+    </div>
+    <div *ngIf="loading()" class="loading">Loading sales orders…</div>
+    <div *ngIf="!loading() && !orders().length && !error()" class="empty">
+      No sales orders match these filters.
+    </div>
+    <div class="table-wrap" *ngIf="orders().length">
+      <table>
+        <thead>
+          <tr>
+            <th>Order</th>
+            <th>Customer</th>
+            <th>Warehouse</th>
+            <th>Status</th>
+            <th class="numeric">Total</th>
+            <th>Created</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let o of orders()">
+            <td class="mono">
+              <a [routerLink]="['/sales-orders', o.id]">{{ o.orderNumber }}</a>
+            </td>
+            <td>{{ customerLabel(o.customerId) }}</td>
+            <td>{{ warehouseLabel(o) }}</td>
+            <td>
+              <span class="badge">{{ statusLabel(o.status) }}</span>
+            </td>
+            <td class="numeric">
+              @if (canSeePrice()) { <app-money-amount [text]="formatMoney(o.orderTotal)" /> } @else { Restricted }
+            </td>
+            <td>{{ o.createdAt | date: 'mediumDate' }}</td>
+            <td><a [routerLink]="['/sales-orders', o.id]">Open</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <footer class="pagination">
+      <span>{{ total() }} orders</span>
+      <div>
+        <button
+          class="secondary"
+          [disabled]="page() === 0"
+          (click)="page.set(page() - 1); loadList()"
+        >
+          Previous</button
+        ><span>Page {{ page() + 1 }}</span
+        ><button
+          class="secondary"
+          [disabled]="(page() + 1) * 20 >= total()"
+          (click)="page.set(page() + 1); loadList()"
+        >
+          Next
+        </button>
+      </div>
+    </footer>
+  </section>
+  <section *ngIf="mode === 'new'" class="panel form-panel" [formGroup]="createForm">
+    <div class="section-head">
+      <div>
+        <h2>Order details</h2>
+        <p>Stock is reserved when this draft is submitted for approval.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <label *ngIf="!customerLookupFailed(); else customerRetry"
+        >Customer
+        <input type="search" [value]="customerSearch()" (input)="searchCustomers($any($event.target).value)" placeholder="Search by customer name or code" />
+        <select formControlName="customerId">
+          <option value="">Choose active customer</option>
+          <option *ngFor="let c of customers()" [value]="c.id">
+            {{ c.customerCode }} · {{ c.legalName }}
+          </option></select
+        ><small *ngIf="customerLoading()" role="status">Loading customers…</small>
+        <small *ngIf="!customerLoading() && !customers().length">No active customers matched.</small>
+        <button *ngIf="customerLoadedCount() < customerTotal()" type="button" class="secondary" [disabled]="customerLoading()" (click)="loadCustomerOptions(customerPage() + 1, true)">Load more customers</button>
+        <small *ngIf="customerSearchError()" role="status">{{ customerSearchError() }}</small>
+        <small
+          *ngIf="createForm.controls.customerId.touched && createForm.controls.customerId.invalid"
+          >Choose a customer.</small
+        ></label
+      ><ng-template #customerRetry><p role="alert">Customer choices could not be loaded. <button type="button" class="secondary" (click)="loadCustomerOptions()">Retry customer search</button></p></ng-template><label
+        >Warehouse
+        <select formControlName="warehouseId">
+          <option value="">Choose warehouse</option>
+          <option *ngFor="let w of warehouses()" [value]="w.id">
+            {{ w.warehouseCode }} · {{ w.name }}
+          </option></select
+        ><small *ngIf="!warehouses().length"
+          >No warehouse currently allows new sales orders.</small
+        ></label
+      ><label class="wide"
+        >Reason <textarea formControlName="reason" rows="2" maxlength="500"></textarea
+        ><small>Required for the order record.</small></label
+      >
+    </div>
+    <div class="section-head">
+      <div>
+        <h2>Order line</h2>
+        <p>Product pricing and GST are loaded from current catalogue configuration.</p>
+      </div>
+    </div>
+    <div formArrayName="lines">
+      <div class="line" *ngFor="let row of lines.controls; let i = index" [formGroupName]="i">
+        <label
+          >Product
+          <select formControlName="productId" (change)="productChanged(i)">
+            <option value="">Choose active product</option>
+            <option *ngFor="let p of availableProducts(i)" [value]="p.id">
+              {{ p.sku }} · {{ p.name }}
+            </option>
+          </select></label
+        ><label
+          >Unit
+          <select formControlName="unitCode">
+            <option value="">Choose unit</option>
+            <ng-container *ngIf="configByProduct.get(row.controls.productId.value ?? '') as config"
+              ><option [value]="config.baseUnit">{{ config.baseUnit }}</option>
+              <option *ngFor="let u of config.conversions" [value]="u.alternativeUnit">
+                {{ u.alternativeUnit }} (× {{ formatQuantity(u.factor) }})
+              </option></ng-container
+            >
+          </select></label
+        ><label
+          >Quantity
+          <input
+            formControlName="quantity"
+            inputmode="decimal" type="text" /></label
+        ><label
+          >Discount %
+          <input
+            formControlName="discountPercent"
+            inputmode="decimal" type="text"
+        /></label>
+        <div class="line-total" *ngIf="preview()[i] as p">
+          <span>Net <app-money-amount [text]="formatMoney(p.net)" /> · GST <app-money-amount [text]="formatMoney(p.tax)" /></span
+          ><strong><app-money-amount [text]="formatMoney(p.total)" /></strong>
+        </div>
+        <button type="button" class="text-button" *ngIf="lines.length > 1" (click)="removeLine(i)">
+          Remove
+        </button>
+      </div>
+    </div>
+    <button type="button" class="secondary" *ngIf="lines.length < 20" (click)="addLine()">
+      Add product line
+    </button>
+    <p class="muted" *ngIf="!canSeePrice()">
+      Selling price details are restricted to your role. The server calculates the authoritative
+      totals.
+    </p>
+    <p class="muted">
+      The server validates product availability, warehouse mapping, unit conversion and stock at
+      submission.
+    </p>
+    <div class="actions">
+      <button
+        class="primary"
+        [disabled]="saving() || !products().length || !warehouses().length"
+        (click)="submitCreate()"
+      >
+        {{ saving() ? 'Creating…' : 'Create draft' }}
+      </button>
+    </div>
+  </section>
+  <section *ngIf="mode === 'detail' || mode === 'dispatch'" class="panel">
+    <div *ngIf="loading()" class="loading">Loading order…</div>
+    <ng-container *ngIf="order() as o"
+      ><div class="order-head">
+        <div>
+          <p class="eyebrow">{{ o.orderNumber }}</p>
+          <h2>{{ statusLabel(o.status) }}</h2>
+          <p class="muted">
+            Customer {{ customerLabel(o.customerId) }} · Warehouse {{ warehouseLabel(o) }} · Created
+            {{ o.createdAt | date: 'medium' }}
+          </p>
+        </div>
+        <span class="badge">{{ statusLabel(o.status) }}</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Unit</th>
+              <th class="numeric">Ordered</th>
+              <th class="numeric">Dispatched</th>
+              <th class="numeric">Remaining</th>
+              <th *ngIf="canSeePrice()" class="numeric">Line total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let l of o.lines">
+              <td>
+                <strong>{{ l.sku }}</strong><br />{{ l.productName }}
+              </td>
+              <td>{{ l.unitCode }}</td>
+              <td class="numeric">{{ formatQuantity(l.quantity) }}</td>
+              <td class="numeric">{{ formatQuantity(l.dispatchedQuantity) }}</td>
+              <td class="numeric">{{ formatQuantity(remaining(l)) }}</td>
+              <td *ngIf="canSeePrice()" class="numeric">
+                <app-money-amount [text]="formatMoney(l.lineTotal)" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="totals" *ngIf="canSeePrice()">
+        <span>Net <app-money-amount [text]="formatMoney(o.netTotal)" /></span
+        ><span>Tax <app-money-amount [text]="formatMoney(o.taxTotal)" /></span
+        ><strong>Total <app-money-amount [text]="formatMoney(o.orderTotal)" /></strong>
+      </div>
+      <div class="alert success" *ngIf="dispatchResult() as d">
+        Dispatch {{ d.dispatchNumber }} was recorded at {{ d.dispatchedAt | date: 'medium' }}.
+      </div>
+      <div
+        *ngIf="mode === 'dispatch' && ['CONFIRMED', 'PARTIALLY_DISPATCHED'].includes(o.status)"
+        class="action-box"
+        [formGroup]="dispatchForm"
+      >
+        <h3>Record dispatch</h3>
+        <p>
+          Choose quantities to dispatch. The server verifies reserved stock and prevents
+          over-dispatch.
+        </p>
+        <label>Reason <input formControlName="reason" maxlength="500" /></label>
+        <div formArrayName="lines">
+          <div
+            class="dispatch-row"
+            *ngFor="let row of dispatchLines.controls; let i = index"
+            [formGroupName]="i"
+          >
+            <span>{{ dispatchLabel(row.value.orderLineId) }} · remaining {{ formatQuantity(row.controls['remaining'].value) }}</span
+            ><label
+              >Dispatch quantity
+              <input type="text" inputmode="decimal" formControlName="quantity"
+            /></label>
+          </div>
+        </div>
+        <button class="primary" [disabled]="saving() || !dispatchLines.length" (click)="dispatch()">
+          {{ saving() ? 'Recording…' : 'Confirm dispatch' }}
+        </button>
+      </div>
+      <p
+        class="muted"
+        *ngIf="mode === 'dispatch' && !['CONFIRMED', 'PARTIALLY_DISPATCHED'].includes(o.status)"
+      >
+        This order is not currently eligible for dispatch.
+      </p>
+      <div *ngIf="mode === 'detail'" class="actions">
+        <button
+          *ngIf="o.status === 'DRAFT' && mayManage()"
+          class="primary"
+          (click)="openAction('submit')"
+        >
+          Submit for approval</button
+        ><button
+          *ngIf="o.status === 'PENDING_APPROVAL' && mayReview()"
+          class="primary"
+          (click)="openAction('approve')"
+        >
+          Approve</button
+        ><button
+          *ngIf="o.status === 'PENDING_APPROVAL' && mayReview()"
+          class="secondary"
+          (click)="openAction('reject')"
+        >
+          Reject</button
+        ><button
+          *ngIf="o.status === 'APPROVED' && mayManage()"
+          class="primary"
+          (click)="openAction('payment')"
+        >
+          Record payment clearance</button
+        ><a
+          *ngIf="['CONFIRMED', 'PARTIALLY_DISPATCHED'].includes(o.status) && mayDispatch()"
+          class="primary"
+          [routerLink]="['/sales-orders', o.id, 'dispatch']"
+          >Dispatch</a
+        ><button
+          *ngIf="
+            ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PARTIALLY_DISPATCHED'].includes(
+              o.status
+            ) && mayManage()
+          "
+          class="danger"
+          (click)="openAction('cancel')"
+        >
+          Cancel order
+        </button>
+      </div>
+      <div
+        *ngIf="mode === 'detail' && selectedAction()"
+        class="action-box"
+        [formGroup]="actionForm"
+      >
+        <h3>{{ selectedAction() | titlecase }} sales order</h3>
+        <label>Reason <textarea formControlName="reason" rows="2" required></textarea></label
+        ><label *ngIf="selectedAction() === 'payment'"
+          >External payment reference <input formControlName="reference" required /></label
+        ><label *ngIf="selectedAction() === 'approve' || selectedAction() === 'reject'"
+          >Current password for recent authentication
+          <input
+            type="password"
+            autocomplete="current-password"
+            formControlName="password"
+            required
+        /></label>
+        <div class="actions">
+          <button class="primary" [disabled]="saving()" (click)="act()">
+            {{ saving() ? 'Saving…' : 'Confirm action' }}</button><button
+            class="secondary"
+            (click)="selectedAction.set('')"
+          >
+            Keep order unchanged
+          </button>
+        </div>
+      </div>
+    </ng-container>
+  </section>
+</main>

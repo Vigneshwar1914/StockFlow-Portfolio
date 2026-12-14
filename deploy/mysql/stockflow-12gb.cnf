@@ -1,0 +1,6 @@
+[mysqld]
+bind-address = 127.0.0.1
+mysqlx-bind-address = 127.0.0.1
+innodb_buffer_pool_size = 3G
+max_connections = 30
+local_infile = OFF

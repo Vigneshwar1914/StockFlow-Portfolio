@@ -1,0 +1,56 @@
+spring:
+  mail:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME}
+    password: ${SMTP_PASSWORD}
+    properties:
+      "[mail.smtp.auth]": true
+      "[mail.smtp.starttls.enable]": true
+      "[mail.smtp.starttls.required]": true
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_RUNTIME_USERNAME}
+    password: ${DB_RUNTIME_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:8}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 5000
+      validation-timeout: 3000
+  flyway:
+    user: ${DB_MIGRATION_USERNAME}
+    password: ${DB_MIGRATION_PASSWORD}
+server:
+  address: 127.0.0.1
+  port: 8080
+  forward-headers-strategy: framework
+management:
+  server:
+    address: 127.0.0.1
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+stockflow:
+  mail:
+    from: ${SMTP_FROM}
+    frontend-base-url: ${STOCKFLOW_FRONTEND_BASE_URL}
+  auth:
+    allowed-origins: https://stockflow.is-cod.in
+    refresh-cookie:
+      secure: true
+      same-site: Strict
+      path: /api/auth
+    jwt:
+      enabled: true
+      private-key-location: ${STOCKFLOW_JWT_PRIVATE_KEY_LOCATION}
+      public-key-location: ${STOCKFLOW_JWT_PUBLIC_KEY_LOCATION}
+      key-id: ${STOCKFLOW_JWT_KEY_ID}
+      issuer: ${STOCKFLOW_JWT_ISSUER}
+      audience: ${STOCKFLOW_JWT_AUDIENCE}
+  security:
+    max-request-body-bytes: 1048576

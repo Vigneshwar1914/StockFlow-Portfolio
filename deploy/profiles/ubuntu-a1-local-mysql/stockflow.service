@@ -1,0 +1,33 @@
+[Unit]
+Description=StockFlow application
+After=network-online.target mysql.service
+Wants=network-online.target
+Requires=mysql.service
+
+[Service]
+Type=simple
+User=stockflow
+Group=stockflow
+WorkingDirectory=/opt/stockflow/current
+EnvironmentFile=/etc/stockflow/stockflow.env
+ExecStart=/usr/bin/java -jar /opt/stockflow/current/stockflow-backend.jar
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+SuccessExitStatus=143
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/stockflow
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

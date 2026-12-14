@@ -1,0 +1,174 @@
+<main class="customer-form-page">
+  <a class="back" routerLink="/customers">← Customers</a>
+  <header class="heading">
+    <div>
+      <p class="eyebrow">
+        CUSTOMER MASTER · {{ mode === 'create' ? 'NEW RECORD' : 'EDIT RECORD' }}
+      </p>
+      <h1>{{ title() }}</h1>
+      <p>Only fields supported by the customer service are shown.</p>
+    </div>
+    <app-context-back-button></app-context-back-button>
+    @if (customer(); as c) {
+      <span class="badge" [attr.data-status]="c.status">{{ statusLabel(c.status) }}</span>
+    }
+  </header>
+  @if (loading() && mode === 'edit') {
+    <p class="state" role="status">Loading customer…</p>
+  }
+  @if (error()) {
+    <div class="notice error" role="alert">
+      {{ error() }}
+      @if (mode === 'edit') {
+        <button class="text-button" type="button" (click)="load()">Reload customer</button>
+      }
+    </div>
+  }
+  @if (notice()) {
+    <div class="notice info" role="status">
+      {{ notice() }}
+      @if (uncertain() && mode === 'create') {
+        <button class="secondary" type="button" [disabled]="loading()" (click)="verifyCreate()">
+          Check customer records
+        </button>
+      }
+    </div>
+  }
+  @if (mode === 'create' || customer()) {
+    <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <section class="panel">
+        <h2>Customer information</h2>
+        <div class="grid">
+          <label class="wide"
+            >Legal or business name *<input
+              formControlName="legalName"
+              autocomplete="organization"
+              maxlength="200"
+              [attr.aria-invalid]="invalid('legalName')"
+            />
+            @if (invalid('legalName')) {
+              <small class="field-error" role="alert"
+                >Enter a customer name up to 200 characters.</small
+              >
+            }</label
+          ><label>Contact person<input formControlName="contactName" autocomplete="name" /></label
+          ><label
+            >Email<input formControlName="email" type="email" autocomplete="email" />
+            @if (invalid('email')) {
+              <small class="field-error" role="alert">Enter a valid email address.</small>
+            }</label
+          ><label
+            >Phone<input formControlName="phone" type="tel" inputmode="tel" autocomplete="tel" />
+            @if (invalid('phone')) {
+              <small class="field-error" role="alert"
+                >Enter a phone number using digits and common separators.</small
+              >
+            }</label
+          ><label
+            >GSTIN<input
+              formControlName="gstin"
+              maxlength="15"
+              autocapitalize="characters"
+              autocomplete="off"
+            />
+            @if (invalid('gstin')) {
+              <small class="field-error" role="alert">Enter a valid 15-character GSTIN.</small>
+            }</label
+          ><label class="wide"
+            >Payment terms<input
+              formControlName="paymentTerms"
+              maxlength="500"
+              placeholder="Terms recorded by the customer master"
+          /></label>
+        </div>
+        <p class="helper">
+          Customer code and initial Draft status are assigned when the record is saved. PAN,
+          credit limits, payment methods and customer type are not part of the supported customer record.
+        </p>
+      </section>
+      <div class="address-grid">
+        <section class="panel">
+          <h2>Billing address</h2>
+          <div class="grid">
+            <label class="wide"
+              >Address line 1 *<input formControlName="billingLine1" autocomplete="address-line1" />
+              @if (invalid('billingLine1')) {
+                <small class="field-error" role="alert">Billing address line 1 is required.</small>
+              }</label
+            ><label class="wide"
+              >Address line 2<input
+                formControlName="billingLine2"
+                autocomplete="address-line2" /></label
+            ><label
+              >City *<input formControlName="billingCity" autocomplete="address-level2" />
+              @if (invalid('billingCity')) {
+                <small class="field-error" role="alert">City is required.</small>
+              }</label
+            ><label
+              >State *<input formControlName="billingState" autocomplete="address-level1" />
+              @if (invalid('billingState')) {
+                <small class="field-error" role="alert">State is required.</small>
+              }</label
+            ><label class="wide"
+              >Postal code *<input formControlName="billingPostalCode" autocomplete="postal-code" />
+              @if (invalid('billingPostalCode')) {
+                <small class="field-error" role="alert">Postal code is required.</small>
+              }
+            </label>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Shipping address</h2>
+          <div class="grid">
+            <label class="wide"
+              >Address line 1 *<input
+                formControlName="shippingLine1"
+                autocomplete="shipping address-line1"
+              />
+              @if (invalid('shippingLine1')) {
+                <small class="field-error" role="alert">Shipping address line 1 is required.</small>
+              }</label
+            ><label class="wide"
+              >Address line 2<input
+                formControlName="shippingLine2"
+                autocomplete="shipping address-line2" /></label
+            ><label
+              >City *<input formControlName="shippingCity" autocomplete="shipping address-level2" />
+              @if (invalid('shippingCity')) {
+                <small class="field-error" role="alert">City is required.</small>
+              }</label
+            ><label
+              >State *<input
+                formControlName="shippingState"
+                autocomplete="shipping address-level1"
+              />
+              @if (invalid('shippingState')) {
+                <small class="field-error" role="alert">State is required.</small>
+              }</label
+            ><label class="wide"
+              >Postal code *<input
+                formControlName="shippingPostalCode"
+                autocomplete="shipping postal-code"
+              />
+              @if (invalid('shippingPostalCode')) {
+                <small class="field-error" role="alert">Postal code is required.</small>
+              }
+            </label>
+          </div>
+        </section>
+      </div>
+      <div class="form-actions">
+        <a class="secondary" routerLink="/customers">Cancel</a
+        ><button
+          class="primary"
+          type="submit"
+          [disabled]="
+            saving() || loading() || uncertain() || form.invalid || (mode === 'edit' && !form.dirty)
+          "
+        >
+          {{ saving() ? 'Saving…' : mode === 'create' ? 'Create customer' : 'Save changes' }}
+        </button>
+      </div>
+    </form>
+  }
+</main>

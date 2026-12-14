@@ -1,0 +1,180 @@
+<main class="customer-details">
+  @if (loading() || (error() && !customer())) { <header class="heading sf-contextual-page-header"><h1>Customer details</h1><app-context-back-button></app-context-back-button></header> }
+  <a class="back" routerLink="/customers">← Customers</a>
+  @if (loading()) {
+    <p class="state" role="status">Loading customer…</p>
+  } @else if (error() && !customer()) {
+    <div class="notice error" role="alert">
+      {{ error() }} <button class="text-button" (click)="load()">Retry</button>
+    </div>
+  } @else if (customer(); as c) {
+    <header class="heading sf-contextual-page-header">
+      <div>
+        <p class="eyebrow">CUSTOMER · {{ c.customerCode }}</p>
+        <h1>{{ c.legalName }}</h1>
+        <p>
+          <span class="badge" [attr.data-status]="c.status">{{
+            statusLabel(c.status)
+          }}</span>
+          · Global customer record
+        </p>
+      </div>
+      <app-context-back-button></app-context-back-button>
+      <div class="actions sf-page-header-actions">
+        @if (canManage() && canEdit()) {
+          <a class="secondary" [routerLink]="['/customers', c.id, 'edit']"
+            ><span class="material-symbols-outlined" aria-hidden="true">edit</span>Edit customer</a
+          >
+        }
+        @for (a of availableActions(); track a) {
+          <button
+            [class.primary]="a === 'submit' || a === 'approve'"
+            class="secondary"
+            type="button"
+            (click)="open(a)"
+          >
+            {{ label(a) }}
+          </button>
+        }
+      </div>
+    </header>
+    @if (error()) {
+      <div class="notice error" role="alert">
+        {{ error() }} <button class="text-button" (click)="load()">Reload current state</button>
+      </div>
+    }
+    @if (notice()) {
+      <div class="notice success" role="status">{{ notice() }}</div>
+    }
+    <section class="panel">
+      <h2>Customer information</h2>
+      <dl class="details-grid">
+        <div>
+          <dt>Customer code</dt>
+          <dd class="mono">{{ c.customerCode }}</dd>
+        </div>
+        <div>
+          <dt>Legal name</dt>
+          <dd>{{ c.legalName }}</dd>
+        </div>
+        <div>
+          <dt>Contact person</dt>
+          <dd>{{ c.contactName || '—' }}</dd>
+        </div>
+        <div>
+          <dt>Email</dt>
+          <dd>{{ c.email || '—' }}</dd>
+        </div>
+        <div>
+          <dt>Phone</dt>
+          <dd>{{ c.phone || '—' }}</dd>
+        </div>
+        <div>
+          <dt>Payment terms</dt>
+          <dd>{{ c.paymentTerms || 'Not specified' }}</dd>
+        </div>
+        <div>
+          <dt>GSTIN</dt>
+          <dd class="mono">{{ c.gstin || 'Not registered / not provided' }}</dd>
+        </div>
+        <div>
+          <dt>Record version</dt>
+          <dd class="mono">{{ c.version }}</dd>
+        </div>
+      </dl>
+    </section>
+    <div class="address-grid">
+      <section class="panel">
+        <h2>Billing address</h2>
+        <address>
+          {{ c.billingLine1 }}
+          @if (c.billingLine2) {
+            <br />{{ c.billingLine2 }}
+          }
+          <br />{{ c.billingCity }}, {{ c.billingState }}<br />{{ c.billingPostalCode }}
+        </address>
+      </section>
+      <section class="panel">
+        <h2>Shipping address</h2>
+        <address>
+          {{ c.shippingLine1 }}
+          @if (c.shippingLine2) {
+            <br />{{ c.shippingLine2 }}
+          }
+          <br />{{ c.shippingCity }}, {{ c.shippingState }}<br />{{ c.shippingPostalCode }}
+        </address>
+      </section>
+    </div>
+    @if (action(); as a) {
+      <div class="scrim">
+        <section
+          class="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customer-action-title"
+        >
+          <p class="eyebrow">CUSTOMER LIFECYCLE</p>
+          <h2 id="customer-action-title">{{ label(a) }}?</h2>
+          <p class="dialog-copy">
+            @switch (a) {
+              @case ('submit') {
+                This sends the draft customer record for approval.
+              }
+              @case ('approve') {
+                Approval activates this customer record.
+              }
+              @case ('reject') {
+                The customer record will be marked rejected.
+              }
+              @case ('suspend') {
+                Suspending a customer prevents new sales orders; historical records remain.
+              }
+              @case ('reinstate') {
+                Reinstating makes this customer eligible for new sales orders again.
+              }
+              @case ('archive') {
+                Archiving is unavailable while open sales orders exist.
+              }
+            }
+          </p>
+          @if (needsReason()) {
+            <label
+              >Reason *<textarea
+                [ngModel]="reason()"
+                (ngModelChange)="reason.set($event)"
+                [ngModelOptions]="{ standalone: true }"
+                maxlength="1000"
+                rows="3"
+              ></textarea>
+            </label>
+          }
+          @if (needsPassword()) {
+            <label
+              >Current password *<input
+                type="password"
+                autocomplete="current-password"
+                [ngModel]="password()"
+                (ngModelChange)="password.set($event)"
+                [ngModelOptions]="{ standalone: true }"
+              /><small>Recent authentication is required for customer approval.</small></label
+            >
+          }
+          <div class="dialog-actions">
+            <button class="secondary" type="button" [disabled]="saving()" (click)="close()">
+              Keep customer</button
+            ><button
+              class="primary"
+              type="button"
+              [disabled]="
+                saving() || (needsReason() && !reason().trim()) || (needsPassword() && !password())
+              "
+              (click)="confirm()"
+            >
+              {{ saving() ? 'Updating…' : label(a) }}
+            </button>
+          </div>
+        </section>
+      </div>
+    }
+  }
+</main>

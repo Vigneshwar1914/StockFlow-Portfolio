@@ -1,0 +1,139 @@
+<main class="customers-page">
+  <header class="heading">
+    <div>
+      <p class="eyebrow">CUSTOMER MASTER · GLOBAL RECORDS</p>
+      <h1>Customers</h1>
+      <p>Manage customer identity, contact and address records across the organization.</p>
+    </div>
+    @if (canManage()) {
+      <a class="primary" routerLink="/customers/new"
+        ><span class="material-symbols-outlined" aria-hidden="true">add</span>Add customer</a
+      >
+    }
+    <app-context-back-button></app-context-back-button>
+  </header>
+  <form class="toolbar" (ngSubmit)="apply()">
+    <label class="search"
+      ><span class="material-symbols-outlined" aria-hidden="true">search</span
+      ><input
+        name="search"
+        [(ngModel)]="search"
+        placeholder="Search customer name or code"
+        aria-label="Search customers" /></label
+    ><label
+      >Status<select name="status" [(ngModel)]="status">
+        <option value="">All statuses</option>
+        @for (
+          s of ['DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'REJECTED', 'SUSPENDED', 'ARCHIVED'];
+          track s
+        ) {
+          <option [value]="s">{{ statusLabel(s) }}</option>
+        }
+      </select></label
+    ><button class="primary" type="submit">Apply</button
+    ><button class="secondary" type="button" (click)="clear()">Clear filters</button>
+  </form>
+  @if (loading()) {
+    <div class="state" role="status">Loading customers…</div>
+  } @else if (error()) {
+    <div class="notice error" role="alert">
+      {{ error() }} <button class="text-button" (click)="load()">Retry</button>
+    </div>
+  } @else if (rows().length) {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Customer</th>
+            <th>Contact</th>
+            <th>Payment terms</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of rows(); track c.id) {
+            <tr>
+              <td>
+                <a class="customer-name" [routerLink]="['/customers', c.id]">{{ c.legalName }}</a
+                ><small class="mono">{{ c.customerCode }}</small>
+              </td>
+              <td>
+                {{ c.contactName || '—'
+                }}<small>{{ c.email || c.phone || 'No contact detail' }}</small>
+              </td>
+              <td>{{ c.paymentTerms || 'Not specified' }}</td>
+              <td>
+                <span class="badge" [attr.data-status]="c.status">{{
+                  statusLabel(c.status)
+                }}</span>
+              </td>
+              <td class="actions">
+                <a class="text-button" [routerLink]="['/customers', c.id]">View</a>
+                @if (canManage() && ['DRAFT', 'REJECTED', 'ACTIVE'].includes(c.status)) {
+                  <a class="text-button" [routerLink]="['/customers', c.id, 'edit']">Edit</a>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="mobile-list">
+      @for (c of rows(); track c.id) {
+        <article class="customer-card">
+          <header>
+            <div>
+              <strong>{{ c.legalName }}</strong
+              ><small class="mono">{{ c.customerCode }}</small>
+            </div>
+            <span class="badge" [attr.data-status]="c.status">{{
+              statusLabel(c.status)
+            }}</span>
+          </header>
+          <p>
+            {{ c.contactName || 'No contact' }} · {{ c.email || c.phone || 'No contact detail' }}
+          </p>
+          <small>Payment terms · {{ c.paymentTerms || 'Not specified' }}</small>
+          <div class="actions">
+            <a class="secondary" [routerLink]="['/customers', c.id]">View details</a>
+            @if (canManage() && ['DRAFT', 'REJECTED', 'ACTIVE'].includes(c.status)) {
+              <a class="secondary" [routerLink]="['/customers', c.id, 'edit']">Edit</a>
+            }
+          </div>
+        </article>
+      }
+    </div>
+  } @else {
+    <section class="empty">
+      <span class="material-symbols-outlined" aria-hidden="true">group</span>
+      <h2>{{ search() || status() ? 'No matching customers' : 'No customers yet' }}</h2>
+      <p>
+        {{
+          search() || status()
+            ? 'Adjust the server-side search or status filter.'
+            : 'Add an authorized global customer record to get started.'
+        }}
+      </p>
+      @if (search() || status()) {
+        <button class="secondary" (click)="clear()">Clear filters</button>
+      }
+    </section>
+  }
+  @if (total() > 0) {
+    <footer class="pagination">
+      <span>{{ total() }} customers · page {{ page() + 1 }}</span>
+      <div>
+        <button class="secondary" [disabled]="page() === 0 || loading()" (click)="move(-1)">
+          Previous</button
+        ><button
+          class="secondary"
+          [disabled]="(page() + 1) * size >= total() || loading()"
+          (click)="move(1)"
+        >
+          Next
+        </button>
+      </div>
+    </footer>
+  }
+</main>

@@ -1,0 +1,56 @@
+<section class="employees" aria-labelledby="employees-title">
+  <header class="page-heading">
+    <div><p class="eyebrow">CONTROL / EMPLOYEE ADMINISTRATION</p><h1 id="employees-title">Employee management</h1><p class="subtitle">Manage employee accounts, access assignments and account security.</p></div>
+    <a class="button primary" routerLink="/employees/new"><span class="material-symbols-outlined" aria-hidden="true">person_add</span>New employee</a>
+    <app-context-back-button></app-context-back-button>
+  </header>
+  @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+  @if (error()) { <div class="error" role="alert"><span>{{ error() }}</span><button class="button secondary" type="button" (click)="load()">Retry</button></div> }
+  <div class="scope-note"><span class="material-symbols-outlined" aria-hidden="true">info</span><span>Search, role, warehouse and account status filters are applied by the server. Security lock status is shown for the current page.</span></div>
+  <section class="filters" aria-label="Employee filters">
+    <label class="search"><span class="material-symbols-outlined" aria-hidden="true">search</span><span class="sr-only">Search employees by name, code or email</span><input type="search" maxlength="254" placeholder="Search name, employee code or email" [value]="queryDraft()" (input)="queryDraft.set($any($event.target).value)" (keydown.enter)="applyFilters()"></label>
+    <label>Role<select [value]="role()" (change)="role.set($any($event.target).value)"><option value="">All roles</option>@for (option of roleOptions; track option) { <option [value]="option">{{ roleLabel(option) }}</option> }</select></label>
+    <label>Warehouse<select [value]="warehouse()" (change)="warehouse.set($any($event.target).value)"><option value="">All warehouses</option>@for (item of warehouses(); track item.id) { <option [value]="item.id">{{ item.warehouseCode }} · {{ item.name }}</option> }</select></label>
+    <label>Account status<select [value]="lifecycle()" (change)="lifecycle.set($any($event.target).value)"><option value="">All statuses</option><option value="ACTIVE">Active</option><option value="PENDING_ACTIVATION">Pending activation</option><option value="DEACTIVATED">Deactivated</option><option value="LOCKED">Security locked (this page)</option></select></label>
+    <button class="button primary" type="button" (click)="applyFilters()">Apply filters</button><button class="button quiet" type="button" (click)="clearFilters()">Clear</button>
+  </section>
+  <section class="register" aria-label="Employee directory">
+    <header class="register-head"><div><h2>Employee directory</h2><p>{{ lifecycle() === 'LOCKED' ? filteredRecords().length + ' locked on this page' : total() + ' matching accounts' }}</p></div><span class="page-indicator">Page {{ page() + 1 }}</span></header>
+    @if (loading() && !records().length) { <div class="loading" role="status"><span class="material-symbols-outlined" aria-hidden="true">progress_activity</span>Loading employee records…</div> }
+    @else if (filteredRecords().length) {
+      <div class="table-wrap"><table><thead><tr><th scope="col">Employee</th><th scope="col">Administrative status</th><th scope="col">Activation</th><th scope="col">Security lockout</th><th scope="col">Access details</th><th scope="col">Actions</th></tr></thead><tbody>
+        @for (employee of filteredRecords(); track employee.id) {
+          <tr>
+            <td><strong>{{ employee.firstName }} {{ employee.lastName ?? '' }}</strong><small>{{ employee.employeeCode }} · {{ employee.email }}</small></td>
+            <td><span class="status" [class.inactive]="employee.lifecycleStatus === 'DEACTIVATED'">{{ adminLabel(employee) }}</span></td>
+            <td><span class="status" [class.pending]="employee.lifecycleStatus === 'PENDING_ACTIVATION'">{{ activationLabel(employee) }}</span></td>
+            <td><span class="status" [class.locked]="employee.accountLocked">{{ employee.accountLocked ? 'Locked' : 'Not locked' }}</span></td>
+            <td><a class="access-link" [routerLink]="['/employees', employee.id]">View assignments</a></td>
+            <td><div class="row-actions"><a class="button small secondary" [routerLink]="['/employees', employee.id]">View</a>@if (canMutate(employee)) { <details><summary>More actions</summary>
+              @if(employee.lifecycleStatus === 'PENDING_ACTIVATION' && !employee.accountLocked) { <button class="button small quiet" type="button" [disabled]="mutating()" (click)="openAction(employee, 'resend')">Resend invite</button> }
+              @if(employee.lifecycleStatus === 'DEACTIVATED') { <button class="button small quiet" type="button" [disabled]="mutating()" (click)="openAction(employee, 'reactivate')">Reactivate</button> } @else { <button class="button small danger-quiet" type="button" [disabled]="mutating()" (click)="openAction(employee, 'deactivate')">Deactivate</button> }
+              @if(employee.accountLocked) { <button class="button small quiet" type="button" [disabled]="mutating()" (click)="openAction(employee, 'unlock')">Unlock</button> } @else { <button class="button small quiet" type="button" [disabled]="mutating()" (click)="openAction(employee, 'lock')">Lock</button> }
+              <button class="button small quiet" type="button" [disabled]="mutating()" (click)="openAction(employee, 'revoke-sessions')">Revoke sessions</button>
+            </details>}</div></td>
+          </tr>
+        }
+      </tbody></table></div>
+      <div class="mobile-list">@for (employee of filteredRecords(); track employee.id) {
+        <article class="employee-card">
+          <header><div><h3>{{ employee.firstName }} {{ employee.lastName ?? '' }}</h3><p>{{ employee.employeeCode }}</p></div><a class="button small secondary" [routerLink]="['/employees', employee.id]">View</a></header>
+          <a class="email" [routerLink]="['/employees', employee.id]">{{ employee.email }}</a>
+          <div class="mobile-status"><span class="status" [class.inactive]="employee.lifecycleStatus === 'DEACTIVATED'">{{ adminLabel(employee) }}</span><span class="status" [class.pending]="employee.lifecycleStatus === 'PENDING_ACTIVATION'">{{ activationLabel(employee) }}</span><span class="status" [class.locked]="employee.accountLocked">{{ employee.accountLocked ? 'Locked' : 'Not locked' }}</span></div>
+          <a class="access-link" [routerLink]="['/employees', employee.id]">View role and warehouse assignments</a>
+          @if(canMutate(employee)){<div class="mobile-actions">
+            @if(employee.lifecycleStatus === 'PENDING_ACTIVATION' && !employee.accountLocked){<button class="button secondary" type="button" [disabled]="mutating()" (click)="openAction(employee,'resend')">Resend invitation</button>}
+            @if(employee.lifecycleStatus === 'DEACTIVATED'){<button class="button secondary" type="button" [disabled]="mutating()" (click)="openAction(employee,'reactivate')">Reactivate</button>}@else{<button class="button danger-quiet" type="button" [disabled]="mutating()" (click)="openAction(employee,'deactivate')">Deactivate</button>}
+            @if(employee.accountLocked){<button class="button secondary" type="button" [disabled]="mutating()" (click)="openAction(employee,'unlock')">Unlock</button>}@else{<button class="button secondary" type="button" [disabled]="mutating()" (click)="openAction(employee,'lock')">Lock</button>}
+            <button class="button secondary" type="button" [disabled]="mutating()" (click)="openAction(employee,'revoke-sessions')">Revoke all sessions</button>
+          </div>}
+        </article>
+      }</div>
+    } @else { <div class="empty"><span class="material-symbols-outlined" aria-hidden="true">group_off</span><h2>{{ records().length ? 'No employees match these filters' : 'No employee accounts found' }}</h2><p>{{ records().length ? 'Clear filters or search for another employee.' : 'Employee accounts will appear here when created.' }}</p><button class="button secondary" type="button" (click)="clearFilters()">Clear filters</button></div> }
+    <footer class="pagination"><span>@if(lifecycle()==='LOCKED'){ {{filteredRecords().length}} locked on this page · server returned {{total()}} records }@else{Showing {{rangeStart()}}–{{rangeEnd()}} of {{total()}}}</span><div><button class="button secondary" type="button" [disabled]="loading() || page() === 0" (click)="previous()">Previous</button><button class="button secondary" type="button" [disabled]="loading() || (page() + 1) * size >= total()" (click)="next()">Next</button></div></footer>
+  </section>
+  @if (actionTarget(); as target) { <div class="backdrop" (click)="cancelAction()"><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="action-title" (click)="$event.stopPropagation()"><header><span class="dialog-icon material-symbols-outlined" aria-hidden="true">{{ action() === 'deactivate' || action() === 'lock' ? 'warning' : 'admin_panel_settings' }}</span><button class="close" type="button" aria-label="Close confirmation" autofocus [disabled]="mutating()" (click)="cancelAction()"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header><h2 id="action-title">{{ actionTitle() }}</h2><p class="target">{{ target.firstName }} {{ target.lastName ?? '' }} · {{ target.employeeCode }}</p><p>{{ actionDescription() }}</p>@if(action()==='deactivate'){<p class="policy">Your own account and the last eligible administrator are protected.</p>}@if(error()){<p class="error" role="alert">{{ error() }}</p>}<footer><button class="button secondary" type="button" [disabled]="mutating()" (click)="cancelAction()">Cancel</button><button class="button primary" type="button" [disabled]="mutating()" (click)="confirmAction()">{{ mutating() ? 'Processing…' : 'Confirm' }}</button></footer></section></div> }
+</section>

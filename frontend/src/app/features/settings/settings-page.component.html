@@ -1,0 +1,60 @@
+<section class="settings-page">
+  <header class="heading">
+    <p class="eyebrow">CONTROL · SETTINGS</p>
+    <h1>Settings</h1>
+    <p>Manage organization details and review saved display preferences.</p>
+  </header>
+
+  @if (loading() && !preferences()) { <p class="status" role="status">Loading settings…</p> }
+
+  @if (canManageOrganization()) {
+    <section class="card" aria-labelledby="organization-heading">
+      <div class="card-heading"><div><p class="eyebrow">ORGANIZATION</p><h2 id="organization-heading">Organization settings</h2></div><span class="badge">Super Admin</span></div>
+      @if (orgError()) { <div class="error" role="alert">{{ orgError() }} <button type="button" class="text-button" (click)="reload()">Reload</button></div> }
+      @if (organization()) {
+        <form (ngSubmit)="requestOrganizationSave()">
+          <div class="fields">
+            <label>Organization name *<input name="orgName" [ngModel]="orgName()" (ngModelChange)="orgName.set($event)" maxlength="160" required></label>
+            <label>Time zone *
+              <input name="timeZone" list="time-zone-options" [ngModel]="timeZone()" (ngModelChange)="timeZone.set($event)" autocomplete="off" required>
+              <datalist id="time-zone-options">@for (zone of timeZoneOptions; track zone) { <option [value]="zone" [label]="timeZoneLabel(zone)"></option> }</datalist>
+              <small>Search by city or time-zone ID. Current setting: {{ timeZoneLabel(organization()!.timeZone) }}.</small>
+            </label>
+            <label class="full">Reason for change *<textarea name="reason" [ngModel]="reason()" (ngModelChange)="reason.set($event)" maxlength="1000" rows="3" required></textarea></label>
+          </div>
+          @if (orgSuccess()) { <p class="success" role="status">{{ orgSuccess() }}</p> }
+          <div class="actions"><button class="button primary" type="submit" [disabled]="orgBusy() || orgConfirm() || !canReview()">Review update</button></div>
+        </form>
+      }
+    </section>
+  }
+
+  <section class="card" aria-labelledby="preferences-heading">
+    <div class="card-heading"><div><p class="eyebrow">PERSONAL</p><h2 id="preferences-heading">Display preferences</h2></div></div>
+    @if (prefError()) { <div class="error" role="alert">{{ prefError() }} <button type="button" class="text-button" (click)="reload()">Reload</button></div> }
+    @if (preferences()) {
+      <dl class="preference-summary">
+        <div><dt>Appearance</dt><dd>Sage &amp; Stone light</dd></div>
+        <div><dt>Interface language</dt><dd>English</dd></div>
+        <div><dt>Regional format</dt><dd>English (India)</dd></div>
+        @if (organization(); as org) { <div><dt>Time zone</dt><dd>{{ timeZoneLabel(org.timeZone) }}</dd></div> }
+      </dl>
+    }
+  </section>
+
+  @if (orgConfirm() && organization()) {
+    <div class="scrim">
+      <section class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="confirm-heading">
+        <p class="eyebrow">ORGANIZATION SETTINGS</p>
+        <h2 id="confirm-heading">Update organization settings?</h2>
+        <p>The values will take effect immediately and be recorded in audit history.</p>
+        <dl>
+          <dt>Organization</dt><dd><span>Current organization: {{ organization()!.organizationName }}</span><span>New: {{ orgName().trim() }}</span></dd>
+          <dt>Time zone</dt><dd><span>Current: {{ organization()!.timeZone }}</span><span>New: {{ timeZone().trim() }}</span></dd>
+          <dt>Reason</dt><dd>{{ reason().trim() }}</dd>
+        </dl>
+        <div class="actions"><button class="button" type="button" [disabled]="orgBusy()" (click)="cancelOrganizationSave()">Cancel</button><button class="button primary" type="button" [disabled]="orgBusy()" (click)="confirmOrganizationSave()">{{ orgBusy() ? 'Saving…' : 'Confirm update' }}</button></div>
+      </section>
+    </div>
+  }
+</section>

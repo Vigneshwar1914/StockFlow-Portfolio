@@ -1,0 +1,93 @@
+@use '@angular/material' as mat;
+
+html {
+  height: 100%;
+  @include mat.theme((
+    color: (primary: mat.$green-palette, tertiary: mat.$orange-palette),
+    typography: 'IBM Plex Sans',
+    density: 0,
+  ));
+  --sf-ivory: #FBFBF9;
+  --sf-paper: #FFFFFF;
+  --sf-stone: #F4F4F1;
+  --sf-pine: #16423C;
+  --sf-pine-hover: #10322D;
+  --sf-pine-soft: #EAF2F0;
+  --sf-rust: #A44A28;
+  --sf-rust-soft: #FDECE6;
+  --sf-ink: #18181B;
+  --sf-muted: #52525B;
+  --sf-hairline: #E4E4E7;
+  --sf-ok: #166534;
+  --sf-pending-bg: #F6EEDC;
+  --sf-pending-text: #71531A;
+  --sf-archived-bg: #ECECEF;
+  --sf-archived-text: #52525B;
+  --sf-crit: #991B1B;
+  --sf-crit-soft: #FEE2E2;
+  --sf-sage: #6A9C89;
+  --sf-display: 'DM Sans', sans-serif;
+  --sf-interface: 'IBM Plex Sans', sans-serif;
+  --sf-mono: 'IBM Plex Mono', monospace;
+  --mat-sys-primary: var(--sf-pine);
+  --mat-sys-on-primary: #FFFFFF;
+  --mat-sys-tertiary: var(--sf-rust);
+  --mat-sys-surface: var(--sf-paper);
+  --mat-sys-on-surface: var(--sf-ink);
+}
+
+* { box-sizing: border-box; }
+body { min-width: 320px; min-height: 100%; margin: 0; background: var(--sf-ivory); color: var(--sf-ink); font: 400 14px/1.5 var(--sf-interface); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--sf-pine); outline-offset: 2px; }
+/* Keep primary actions readable when feature-level generic hover rules apply. */
+.button.primary,
+.button.primary .material-symbols-outlined { color: #FFFFFF; }
+button.button.primary:hover:not(:disabled),
+a.button.primary:hover:not(:disabled),
+.button.primary:active:not(:disabled) {
+  border-color: var(--sf-pine-hover);
+  background: var(--sf-pine-hover);
+  color: #FFFFFF;
+  text-decoration: none;
+}
+.button.primary:hover .material-symbols-outlined,
+.button.primary:active .material-symbols-outlined { color: #FFFFFF; }
+a.button { text-decoration: none; }
+.button.primary:focus-visible { outline-color: #FFFFFF; box-shadow: 0 0 0 2px var(--sf-pine); }
+::selection { background: #16423C26; }
+
+.sf-toast { --mdc-snackbar-container-color: var(--sf-ink); --mdc-snackbar-supporting-text-color: #FFFFFF; --mat-snack-bar-button-color: #B4D1C5; }
+
+/* Share a two-row layout across feature headers despite Angular's view-scoped styles. */
+html body .sf-contextual-page-header {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: start !important;
+  gap: 12px 20px !important;
+}
+
+html body .sf-contextual-page-header > app-context-back-button {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  justify-self: end !important;
+  align-self: start !important;
+  margin: 0 !important;
+}
+
+html body .sf-contextual-page-header > .sf-page-header-actions {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  html body .sf-contextual-page-header { column-gap: 12px !important; }
+  html body .sf-contextual-page-header > .sf-page-header-actions { justify-content: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

@@ -1,0 +1,85 @@
+<section class="auth-page" [class.in-app]="mode === 'change-password'">
+  @if (mode !== 'change-password') {
+    <aside class="brand-panel" aria-label="StockFlow workspace information">
+      <div class="brand-content">
+        <a class="brand" routerLink="/auth/login" aria-label="StockFlow"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="19" height="19" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 14.5 11 7.5l5 7H6Z" fill="currentColor"/><circle cx="15.5" cy="6.5" r="2" fill="#A44A28"/></svg><span><strong>StockFlow</strong><small>Smart Inventory, Procurement &amp; Order Management System</small></span></a>
+        <div class="scope-block"><p class="eyebrow">OPERATIONS WORKSPACE</p>
+          <div class="scope-item"><span class="scope-icon material-symbols-outlined" aria-hidden="true">inventory_2</span><span><strong>Inventory &amp; Warehouses</strong><small>Manage stock levels and warehouse locations.</small></span></div>
+          <div class="scope-item"><span class="scope-icon material-symbols-outlined" aria-hidden="true">receipt_long</span><span><strong>Procurement &amp; Suppliers</strong><small>Track purchase orders, suppliers, and receipts.</small></span></div>
+          <div class="scope-item"><span class="scope-icon material-symbols-outlined" aria-hidden="true">local_shipping</span><span><strong>Sales &amp; Order Fulfillment</strong><small>Coordinate customer orders and stock movements.</small></span></div>
+        </div>
+      </div>
+      <div class="provision-note"><p class="eyebrow">PROVISIONED ACCESS</p><p>Accounts and permissions are provisioned by your organization administrator.</p></div>
+    </aside>
+  }
+  <main class="auth-main">
+    <div class="auth-card" [class.message-card]="isMessageScreen">
+      @if (isMessageScreen) {
+        <div class="message-mark" [class.warning]="mode === 'link-error'"><span class="material-symbols-outlined" aria-hidden="true">{{ mode === 'link-error' ? 'link_off' : mode === 'recovery-sent' ? 'mark_email_read' : 'check' }}</span></div>
+        <p class="eyebrow">{{ mode === 'link-error' ? 'LINK NOT AVAILABLE' : 'STOCKFLOW ACCOUNT' }}</p>
+        <h1>{{ title() }}</h1>
+        <p class="auth-subtitle">{{ subtitle() }}</p>
+        @if (mode === 'recovery-sent') { <p class="privacy-note">For security, we use the same confirmation whether or not that address has an account.</p> }
+        @if (mode === 'link-error') { <a class="button primary-button full-width" [routerLink]="activationLinkError ? '/auth/activation-request' : '/auth/forgot-password'">{{ activationLinkError ? 'Request activation email' : 'Request a new link' }}</a> }
+        @else { <a class="button primary-button full-width" routerLink="/auth/login">{{ mode === 'recovery-sent' ? 'Back to sign in' : mode === 'change-password-done' ? 'Sign in again' : 'Continue to sign in' }}</a> }
+      } @else {
+        @if (mode !== 'login') { <p class="eyebrow">{{ mode === 'change-password' ? 'ACCOUNT SECURITY' : 'ACCOUNT ACCESS' }}</p> }
+        <h1>{{ title() }}</h1>
+        <p class="auth-subtitle">{{ subtitle() }}</p>
+        @if (error()) { <div class="error-banner" role="alert"><span class="material-symbols-outlined" aria-hidden="true">error</span><span>{{ error() }}</span></div> }
+
+        <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          @if (mode === 'login' || mode === 'forgot' || mode === 'activation-request') {
+            <label class="field-label" for="email">Work email</label>
+            <input id="email" type="email" formControlName="email" autocomplete="username" inputmode="email" placeholder="name@company.com" [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid" />
+            @if (form.controls.email.touched && form.controls.email.invalid) { <p class="field-error">Enter a valid email address.</p> }
+          }
+
+          @if (mode === 'login') {
+            <div class="label-row"><label class="field-label" for="password">Password</label><a routerLink="/auth/forgot-password">Forgot password?</a></div>
+            <div class="password-field"><input id="password" [type]="showPassword() ? 'text' : 'password'" formControlName="password" autocomplete="current-password" maxlength="256" placeholder="Enter your password" /><button type="button" class="reveal-button" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'" (click)="togglePasswordVisibility()"><span class="material-symbols-outlined" aria-hidden="true">{{ showPassword() ? 'visibility_off' : 'visibility' }}</span></button></div>
+            @if (form.controls.password.touched && form.controls.password.invalid) { <p class="field-error">Enter your password.</p> }
+          }
+
+          @if (mode === 'change-password') {
+            <label class="field-label" for="currentPassword">Current password</label>
+            <input id="currentPassword" type="password" formControlName="currentPassword" autocomplete="current-password" maxlength="256" />
+            @if (form.controls.currentPassword.touched && form.controls.currentPassword.invalid) { <p class="field-error">Enter your current password.</p> }
+          }
+
+          @if (mode === 'activate' && !activationLinkToken) {
+            <label class="field-label" for="activationCode">Activation code</label>
+            <input id="activationCode" type="text" formControlName="activationCode" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" maxlength="128" placeholder="Paste the 43-character code" [attr.aria-invalid]="form.controls.activationCode.touched && form.controls.activationCode.invalid" />
+            <p class="field-hint">This single-use code expires in 24 hours. You can also open the secure activation link from your email.</p>
+            @if (form.controls.activationCode.touched && form.controls.activationCode.invalid) { <p class="field-error">Enter the 43-character activation code from your email.</p> }
+          }
+
+          @if (mode === 'reset-password' || mode === 'activate' || mode === 'change-password') {
+            <label class="field-label" for="newPassword">New password</label>
+            <div class="password-field"><input id="newPassword" [type]="showPassword() ? 'text' : 'password'" formControlName="newPassword" autocomplete="new-password" maxlength="128" placeholder="At least 15 characters" /><button type="button" class="reveal-button" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'" (click)="togglePasswordVisibility()"><span class="material-symbols-outlined" aria-hidden="true">{{ showPassword() ? 'visibility_off' : 'visibility' }}</span></button></div>
+            <p class="field-hint">Use 15–128 characters. Avoid common passwords.</p>
+            @if (form.controls.newPassword.touched && form.controls.newPassword.invalid) { <p class="field-error">Use a password between 15 and 128 characters.</p> }
+            <label class="field-label confirm-label" for="confirmPassword">Confirm new password</label>
+            <input id="confirmPassword" type="password" formControlName="confirmPassword" autocomplete="new-password" maxlength="128" />
+            @if (form.controls.confirmPassword.touched && form.controls.confirmPassword.invalid) { <p class="field-error">{{ form.controls.confirmPassword.hasError('mismatch') ? 'Passwords do not match.' : 'Confirm your new password.' }}</p> }
+          }
+
+          @if (!isPasswordForm || mode === 'login') {
+            <button class="button primary-button full-width submit-button" type="submit" [disabled]="busy()">{{ busy() ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'forgot' ? 'Send reset link' : 'Send activation email' }}<span class="material-symbols-outlined" aria-hidden="true">{{ mode === 'login' ? 'arrow_forward' : 'mail' }}</span></button>
+          } @else {
+            <button class="button primary-button full-width submit-button" type="submit" [disabled]="busy()">{{ busy() ? 'Please wait…' : mode === 'activate' ? 'Activate account' : mode === 'change-password' ? 'Update password' : 'Save new password' }}</button>
+          }
+        </form>
+
+        <div class="auth-footer">
+          @if (mode === 'login') { <p>Need to activate an account? <a routerLink="/auth/activation-request">Request an activation email</a></p> }
+          @else if (mode === 'activation-request') { <p>Have an activation code? <a routerLink="/auth/activate">Enter an activation code</a></p><p>Already have access? <a routerLink="/auth/login">Back to sign in</a></p> }
+          @else if (mode === 'forgot') { <p>Already have access? <a routerLink="/auth/login">Back to sign in</a></p> }
+          @else if (mode === 'activate') { <p>No code? <a routerLink="/auth/activation-request">Request another activation email</a></p><p><a routerLink="/auth/login">Cancel and return to sign in</a></p> }
+          @else if (mode === 'reset-password') { <p><a routerLink="/auth/login">Cancel and return to sign in</a></p> }
+        </div>
+      }
+    </div>
+    @if (mode !== 'change-password') { <footer class="auth-legal"><span>© 2026 StockFlow</span><span>Secure workspace</span></footer> }
+  </main>
+</section>

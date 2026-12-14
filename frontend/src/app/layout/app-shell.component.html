@@ -1,0 +1,63 @@
+<div class="shell" [class.is-collapsed]="collapsed()" [class.mobile-open]="mobileOpen()">
+  <button class="mobile-scrim" aria-label="Close navigation" (click)="mobileOpen.set(false)"></button>
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="sidebar-header">
+      <a class="brand" routerLink="/dashboard" aria-label="StockFlow home">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="19" height="19" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 14.5 11 7.5l5 7H6Z" fill="currentColor"/><circle cx="15.5" cy="6.5" r="2" fill="#A44A28"/></svg>
+        <span>StockFlow</span>
+      </a>
+      <button class="collapse-button" type="button" [attr.aria-expanded]="!collapsed()" [attr.aria-label]="collapsed() ? 'Expand navigation' : 'Collapse navigation'" (click)="toggleCollapsed()">
+        <span class="material-symbols-outlined" aria-hidden="true">left_panel_close</span>
+      </button>
+    </div>
+    <nav class="nav-groups">
+      @for (group of visibleGroups(); track group.label) {
+        <section class="nav-group" [attr.aria-label]="group.label">
+          <h2>{{ group.label }}</h2>
+          @for (item of group.items; track item.path) {
+            <a class="nav-link" [routerLink]="item.path" [attr.title]="item.label" routerLinkActive="active" [routerLinkActiveOptions]="{ paths: 'subset', queryParams: 'ignored', matrixParams:'ignored', fragment:'ignored' }" (click)="mobileOpen.set(false)">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span><span class="nav-label">{{ item.label }}</span>
+            </a>
+          }
+        </section>
+      }
+    </nav>
+    <div class="sidebar-footer"><span class="connection-dot"></span><span class="nav-label">Connected to StockFlow</span></div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <button class="icon-button mobile-menu" type="button" aria-label="Open navigation" [attr.aria-expanded]="mobileOpen()" (click)="mobileOpen.set(true)"><span class="material-symbols-outlined" aria-hidden="true">menu</span></button>
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        @for (crumb of breadcrumbs; track $index; let last = $last) {
+          @if (!last && crumb.path) { <a [routerLink]="crumb.path" [queryParams]="returnQuery">{{ crumb.label }}</a> }
+          @else if (!last) { <span>{{ crumb.label }}</span> }
+          @else { <strong aria-current="page">{{ crumb.label }}</strong> }
+          @if (!last) { <span class="crumb-separator" aria-hidden="true">/</span> }
+        }
+      </nav>
+      <div class="topbar-actions">
+        <button class="icon-button notification-button" type="button" [attr.aria-label]="'Operational alerts, ' + alertCount() + ' active'" [attr.aria-expanded]="alertsOpen()" aria-controls="header-alerts" (click)="toggleAlerts()"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 6-2 7-2 9h16c0-2-2-3-2-9ZM10 20a2.3 2.3 0 0 0 4 0"/></svg>@if(alertCount()){<span class="notification-dot" aria-hidden="true"></span>}</button>
+        <button class="profile-chip" type="button" [attr.aria-expanded]="profileOpen()" (click)="toggleProfile()"><span class="avatar">{{ initials() }}</span><span class="profile-name">{{ displayName() }}</span><span class="material-symbols-outlined" aria-hidden="true">expand_more</span></button>
+      </div>
+      @if (alertsOpen()) {
+        <section class="floating-panel alert-panel" id="header-alerts" aria-label="Recent operational alerts" role="region">
+          <div class="panel-heading"><strong>Active operational alerts</strong><div class="panel-controls"><button class="text-button" type="button" (click)="refreshAlerts()">Refresh</button><button class="panel-close" type="button" aria-label="Close alerts panel" (click)="closeAlerts()"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div></div>
+          @if (alertsError()) { <p class="panel-empty" role="alert">{{ alertsError() }} <button class="text-button" type="button" (click)="refreshAlerts()">Try again</button></p> }
+          @else if (alertsLoading()) { <p class="panel-empty" role="status">Loading alerts…</p> }
+          @else if (alerts()?.content?.length) { @for (alert of alerts()?.content ?? []; track alert.resourceId + alert.type) { <article class="alert-row"><span class="alert-marker"></span><div><strong>{{ alert.title.replaceAll('_', ' ') }}</strong><p>{{ formatAlertDetail(alert) }}</p><small>{{ alert.occurredAt | date:'medium' }}</small></div></article> } }
+          @else { <p class="panel-empty">No active operational alerts.</p> }
+          <a class="panel-link" routerLink="/alerts" (click)="closePanels()">View alerts @if(alertCount()){<span> ({{ alertCount() }})</span>}</a>
+        </section>
+      }
+      @if (profileOpen()) {
+        <section class="floating-panel profile-panel" aria-label="User menu">
+          <div class="profile-summary"><span class="avatar">{{ initials() }}</span><div><strong>{{ displayName() }}</strong><small>{{ auth.currentEmployee()?.email }}</small></div></div>
+          <a routerLink="/change-password" (click)="closePanels()"><span class="material-symbols-outlined" aria-hidden="true">key</span>Change password</a>
+          <button type="button" (click)="logout()"><span class="material-symbols-outlined" aria-hidden="true">logout</span>Sign out</button>
+        </section>
+      }
+    </header>
+    <main class="page-workspace"><router-outlet /></main>
+  </div>
+</div>

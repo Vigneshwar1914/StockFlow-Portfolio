@@ -1,0 +1,244 @@
+:host {
+  display: block;
+}
+.customer-details {
+  max-width: 1220px;
+  margin: auto;
+  padding: 24px 32px 48px;
+  color: var(--sf-ink);
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--sf-muted);
+  text-decoration: none;
+  font-weight: 600;
+}
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  margin: 10px 0 24px;
+}
+.heading h1 {
+  font: 600 30px/1.2 var(--sf-display);
+  letter-spacing: -0.03em;
+  margin: 5px 0 8px;
+}
+.heading p {
+  margin: 0;
+  color: var(--sf-muted);
+}
+.eyebrow {
+  font: 600 11px var(--sf-mono);
+  letter-spacing: 0.1em;
+  color: var(--sf-sage) !important;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--sf-hairline);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--sf-ink);
+  text-decoration: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+.primary {
+  background: var(--sf-pine);
+  color: #fff;
+  border-color: var(--sf-pine);
+}
+.primary:hover {
+  background: var(--sf-pine-hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: var(--sf-stone);
+  color: var(--sf-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.badge[data-status='ACTIVE'] {
+  background: #eaf4ec;
+  color: var(--sf-ok);
+}
+.badge[data-status='PENDING_APPROVAL'] {
+  background: #f6eedc;
+  color: #71531a;
+}
+.badge[data-status='REJECTED'],
+.badge[data-status='SUSPENDED'] {
+  background: var(--sf-rust-soft);
+  color: var(--sf-rust);
+}
+.panel {
+  padding: 22px;
+  margin-bottom: 16px;
+  border: 1px solid var(--sf-hairline);
+  border-radius: 12px;
+  background: #fff;
+}
+.panel h2 {
+  font: 600 17px var(--sf-display);
+  margin: 0 0 18px;
+}
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  margin: 0;
+}
+.details-grid div {
+  min-width: 0;
+}
+.details-grid dt {
+  margin-bottom: 5px;
+  color: var(--sf-muted);
+  font-size: 12px;
+}
+.details-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mono {
+  font: 12px var(--sf-mono);
+}
+.address-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.address-grid .panel {
+  margin: 0;
+}
+.address-grid address {
+  font-style: normal;
+  line-height: 1.7;
+}
+.state {
+  text-align: center;
+  padding: 50px;
+  color: var(--sf-muted);
+}
+.notice {
+  padding: 12px 14px;
+  margin: 12px 0;
+  border-radius: 8px;
+}
+.error {
+  background: var(--sf-rust-soft);
+  color: var(--sf-crit);
+}
+.success {
+  background: var(--sf-pine-soft);
+  color: var(--sf-pine);
+}
+.text-button {
+  min-height: 40px;
+  border: 0;
+  background: none;
+  color: var(--sf-pine);
+  font-weight: 600;
+  cursor: pointer;
+}
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #18181b80;
+}
+.dialog {
+  width: min(520px, 100%);
+  max-height: min(90vh, 760px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--sf-hairline);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 20px 60px #0003;
+}
+.dialog h2 {
+  font: 600 21px var(--sf-display);
+  margin: 7px 0;
+}
+.dialog-copy {
+  color: var(--sf-muted);
+  margin: 8px 0 18px;
+}
+.dialog label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dialog textarea,
+.dialog input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid #d4d4d8;
+  border-radius: 7px;
+  font: inherit;
+}
+.dialog label small {
+  color: var(--sf-muted);
+  font-weight: 400;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+@media (max-width: 760px) {
+  .customer-details {
+    padding: 16px 14px 32px;
+  }
+  .heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .heading h1 {
+    font-size: 25px;
+  }
+  .actions {
+    justify-content: flex-start;
+  }
+  .details-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .address-grid {
+    grid-template-columns: 1fr;
+  }
+  .dialog-actions > * {
+    flex: 1;
+  }
+}

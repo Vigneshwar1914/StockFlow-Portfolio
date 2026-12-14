@@ -1,0 +1,79 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  application:
+    name: stockflow-backend
+  mail:
+    host: ${SMTP_HOST:127.0.0.1}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      "[mail.smtp.auth]": ${SMTP_AUTH:false}
+      "[mail.smtp.starttls.enable]": ${SMTP_TLS:true}
+      "[mail.smtp.starttls.required]": ${SMTP_TLS:true}
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/stockflow_local?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    username: ${DB_RUNTIME_USERNAME:stockflow_runtime}
+    password: ${DB_RUNTIME_PASSWORD:}
+    hikari:
+      connection-init-sql: "SET time_zone = '+00:00'"
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        show_sql: false
+  flyway:
+    user: ${DB_MIGRATION_USERNAME:stockflow_migrator}
+    password: ${DB_MIGRATION_PASSWORD:}
+    validate-on-migrate: true
+    clean-disabled: true
+    baseline-on-migrate: false
+    out-of-order: false
+  mvc:
+    problemdetails:
+      enabled: true
+    apiversion:
+      use:
+        header: API-Version
+      supported: [1.0]
+      default: 1.0
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+stockflow:
+  mail:
+    from: ${SMTP_FROM:stockflow@localhost}
+    frontend-base-url: ${STOCKFLOW_FRONTEND_BASE_URL:https://localhost:4200}
+  auth:
+    refresh-cookie:
+      name: ${STOCKFLOW_REFRESH_COOKIE_NAME:stockflow_refresh}
+      secure: ${STOCKFLOW_REFRESH_COOKIE_SECURE:true}
+      same-site: ${STOCKFLOW_REFRESH_COOKIE_SAME_SITE:Strict}
+      path: /api/auth
+    allowed-origins: ${STOCKFLOW_BROWSER_ALLOWED_ORIGINS:}
+    jwt:
+      enabled: ${STOCKFLOW_JWT_ENABLED:false}
+      private-key-location: ${STOCKFLOW_JWT_PRIVATE_KEY_LOCATION:}
+      public-key-location: ${STOCKFLOW_JWT_PUBLIC_KEY_LOCATION:}
+      key-id: ${STOCKFLOW_JWT_KEY_ID:}
+      issuer: ${STOCKFLOW_JWT_ISSUER:}
+      audience: ${STOCKFLOW_JWT_AUDIENCE:}

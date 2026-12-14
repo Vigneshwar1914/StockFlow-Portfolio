@@ -1,0 +1,97 @@
+{
+  "organization": "StockFlow Electronics Distribution",
+  "currency": "INR",
+  "timeZone": "Asia/Kolkata",
+  "warehouses": [
+    { "code": "DEMO-WH-HYD", "name": "Hyderabad Distribution Centre", "city": "Hyderabad", "state": "Telangana", "postalCode": "500081" },
+    { "code": "DEMO-WH-BLR", "name": "Bengaluru Fulfilment Centre", "city": "Bengaluru", "state": "Karnataka", "postalCode": "560103" },
+    { "code": "DEMO-WH-MAA", "name": "Chennai Distribution Centre", "city": "Chennai", "state": "Tamil Nadu", "postalCode": "600096" }
+  ],
+  "employees": [
+    { "code": "DEMO-EMP-ADMIN", "email": "operations.admin@demo.example.invalid", "firstName": "Leela", "lastName": "Operations", "role": "SUPER_ADMIN", "global": true },
+    { "code": "DEMO-EMP-INV", "email": "inventory.manager@demo.example.invalid", "firstName": "Aarav", "lastName": "Inventory", "role": "INVENTORY_MANAGER", "warehouses": ["DEMO-WH-HYD", "DEMO-WH-BLR", "DEMO-WH-MAA"] },
+    { "code": "DEMO-EMP-PROC", "email": "procurement.manager@demo.example.invalid", "firstName": "Mira", "lastName": "Procurement", "role": "PROCUREMENT_MANAGER", "global": true },
+    { "code": "DEMO-EMP-WH-HYD", "email": "warehouse.hyderabad@demo.example.invalid", "firstName": "Dev", "lastName": "Warehouse", "role": "WAREHOUSE_STAFF", "warehouses": ["DEMO-WH-HYD"] },
+    { "code": "DEMO-EMP-SALES", "email": "sales.manager@demo.example.invalid", "firstName": "Isha", "lastName": "Sales", "role": "SALES_MANAGER", "global": true },
+    { "code": "DEMO-EMP-AUDIT", "email": "auditor@demo.example.invalid", "firstName": "Neel", "lastName": "Audit", "role": "AUDITOR", "global": true }
+  ],
+  "suppliers": [
+    { "code": "DEMO-SUP-001", "name": "Aster Computing Works", "type": "MANUFACTURER", "leadTimeDays": 7 },
+    { "code": "DEMO-SUP-002", "name": "Meridian Technology Supply", "type": "DISTRIBUTOR", "leadTimeDays": 10 },
+    { "code": "DEMO-SUP-003", "name": "Northstar Components House", "type": "WHOLESALER", "leadTimeDays": 12 }
+  ],
+  "offers": [
+    { "supplier": "DEMO-SUP-001", "sku": "DEMO-LAP-001", "price": "42000.00" },
+    { "supplier": "DEMO-SUP-002", "sku": "DEMO-MON-001", "price": "7200.00" },
+    { "supplier": "DEMO-SUP-003", "sku": "DEMO-ACC-001", "price": "850.00" },
+    { "supplier": "DEMO-SUP-002", "sku": "DEMO-STO-001", "price": "3100.00" }
+  ],
+  "customers": [
+    { "code": "DEMO-CUS-001", "name": "Blue Banyan Systems", "city": "Hyderabad", "state": "Telangana", "postalCode": "500081" },
+    { "code": "DEMO-CUS-002", "name": "Cedarline Business Services", "city": "Bengaluru", "state": "Karnataka", "postalCode": "560103" },
+    { "code": "DEMO-CUS-003", "name": "Riverstone Learning Network", "city": "Chennai", "state": "Tamil Nadu", "postalCode": "600096" },
+    { "code": "DEMO-CUS-004", "name": "Cloudfield Office Solutions", "city": "Hyderabad", "state": "Telangana", "postalCode": "500081" }
+  ],
+  "categories": [
+    { "code": "DEMO_LAPTOPS", "name": "Laptops" },
+    { "code": "DEMO_MONITORS", "name": "Monitors" },
+    { "code": "DEMO_ACCESSORIES", "name": "Computer Accessories" },
+    { "code": "DEMO_STORAGE", "name": "Storage Devices" },
+    { "code": "DEMO_NETWORKING", "name": "Networking Equipment" },
+    { "code": "DEMO_AUDIO", "name": "Audio Devices" },
+    { "code": "DEMO_PRINTERS", "name": "Printers & Accessories" },
+    { "code": "DEMO_POWER", "name": "Cables & Power Accessories" }
+  ],
+  "commercialDefaults": {
+    "DEMO_LAPTOPS": { "cost": 42000, "costStep": 5000, "selling": 54000, "sellingStep": 6000, "hsn": "84713010" },
+    "DEMO_MONITORS": { "cost": 7200, "costStep": 2500, "selling": 9200, "sellingStep": 3200, "hsn": "85285200" },
+    "DEMO_ACCESSORIES": { "cost": 850, "costStep": 350, "selling": 1200, "sellingStep": 500, "hsn": "84716040" },
+    "DEMO_STORAGE": { "cost": 3100, "costStep": 1800, "selling": 4200, "sellingStep": 2500, "hsn": "84717020" },
+    "DEMO_NETWORKING": { "cost": 2200, "costStep": 4000, "selling": 3200, "sellingStep": 5400, "hsn": "85176290" },
+    "DEMO_AUDIO": { "cost": 900, "costStep": 1100, "selling": 1350, "sellingStep": 1550, "hsn": "85183000" },
+    "DEMO_PRINTERS": { "cost": 12000, "costStep": 6000, "selling": 15500, "sellingStep": 8000, "hsn": "84433100" },
+    "DEMO_POWER": { "cost": 350, "costStep": 250, "selling": 500, "sellingStep": 350, "hsn": "85444290" }
+  },
+  "products": [
+    { "sku": "DEMO-LAP-001", "name": "Aster 14 Business Laptop", "category": "DEMO_LAPTOPS", "brand": "Aster", "model": "A14-B" },
+    { "sku": "DEMO-LAP-002", "name": "Aster 15 Business Laptop", "category": "DEMO_LAPTOPS", "brand": "Aster", "model": "A15-B" },
+    { "sku": "DEMO-LAP-003", "name": "Meridian 14 Pro Laptop", "category": "DEMO_LAPTOPS", "brand": "Meridian", "model": "M14-P" },
+    { "sku": "DEMO-LAP-004", "name": "Meridian 16 Studio Laptop", "category": "DEMO_LAPTOPS", "brand": "Meridian", "model": "M16-S" },
+    { "sku": "DEMO-LAP-005", "name": "Northstar 13 Travel Laptop", "category": "DEMO_LAPTOPS", "brand": "Northstar", "model": "N13-T" },
+    { "sku": "DEMO-LAP-006", "name": "Northstar 15 Performance Laptop", "category": "DEMO_LAPTOPS", "brand": "Northstar", "model": "N15-P" },
+    { "sku": "DEMO-MON-001", "name": "Aster 24 FHD Business Monitor", "category": "DEMO_MONITORS", "brand": "Aster", "model": "V24-F" },
+    { "sku": "DEMO-MON-002", "name": "Aster 27 QHD Monitor", "category": "DEMO_MONITORS", "brand": "Aster", "model": "V27-Q" },
+    { "sku": "DEMO-MON-003", "name": "Meridian 27 4K Monitor", "category": "DEMO_MONITORS", "brand": "Meridian", "model": "M27-U" },
+    { "sku": "DEMO-MON-004", "name": "Meridian 32 Creator Monitor", "category": "DEMO_MONITORS", "brand": "Meridian", "model": "M32-C" },
+    { "sku": "DEMO-MON-005", "name": "Northstar 24 USB-C Monitor", "category": "DEMO_MONITORS", "brand": "Northstar", "model": "N24-C" },
+    { "sku": "DEMO-MON-006", "name": "Northstar 34 Ultrawide Monitor", "category": "DEMO_MONITORS", "brand": "Northstar", "model": "N34-W" },
+    { "sku": "DEMO-ACC-001", "name": "Aster Wireless Keyboard", "category": "DEMO_ACCESSORIES", "brand": "Aster", "model": "K100-W" },
+    { "sku": "DEMO-ACC-002", "name": "Aster Wireless Mouse", "category": "DEMO_ACCESSORIES", "brand": "Aster", "model": "MS200-W" },
+    { "sku": "DEMO-ACC-003", "name": "Meridian USB-C Dock 11-in-1", "category": "DEMO_ACCESSORIES", "brand": "Meridian", "model": "D11-C" },
+    { "sku": "DEMO-ACC-004", "name": "Meridian Ergonomic Keyboard", "category": "DEMO_ACCESSORIES", "brand": "Meridian", "model": "K220-E" },
+    { "sku": "DEMO-ACC-005", "name": "Northstar Precision Mouse", "category": "DEMO_ACCESSORIES", "brand": "Northstar", "model": "M310-P" },
+    { "sku": "DEMO-ACC-006", "name": "Northstar Laptop Stand", "category": "DEMO_ACCESSORIES", "brand": "Northstar", "model": "LS40-A" },
+    { "sku": "DEMO-STO-001", "name": "Aster 1TB Portable SSD", "category": "DEMO_STORAGE", "brand": "Aster", "model": "S1-P" },
+    { "sku": "DEMO-STO-002", "name": "Aster 2TB Portable SSD", "category": "DEMO_STORAGE", "brand": "Aster", "model": "S2-P" },
+    { "sku": "DEMO-STO-003", "name": "Meridian 1TB NVMe SSD", "category": "DEMO_STORAGE", "brand": "Meridian", "model": "N1-2280" },
+    { "sku": "DEMO-STO-004", "name": "Meridian 2TB NVMe SSD", "category": "DEMO_STORAGE", "brand": "Meridian", "model": "N2-2280" },
+    { "sku": "DEMO-STO-005", "name": "Northstar 4TB Desktop HDD", "category": "DEMO_STORAGE", "brand": "Northstar", "model": "H4-D" },
+    { "sku": "DEMO-NET-001", "name": "Aster 8-Port Gigabit Switch", "category": "DEMO_NETWORKING", "brand": "Aster", "model": "SW08-G" },
+    { "sku": "DEMO-NET-002", "name": "Aster Wi-Fi 6 Access Point", "category": "DEMO_NETWORKING", "brand": "Aster", "model": "AP6-C" },
+    { "sku": "DEMO-NET-003", "name": "Meridian 24-Port PoE Switch", "category": "DEMO_NETWORKING", "brand": "Meridian", "model": "SW24-P" },
+    { "sku": "DEMO-NET-004", "name": "Meridian Wi-Fi 6 Router", "category": "DEMO_NETWORKING", "brand": "Meridian", "model": "R6-D" },
+    { "sku": "DEMO-NET-005", "name": "Northstar Cat6 Patch Panel 24-Port", "category": "DEMO_NETWORKING", "brand": "Northstar", "model": "PP24-C6" },
+    { "sku": "DEMO-AUD-001", "name": "Aster USB Headset with Mic", "category": "DEMO_AUDIO", "brand": "Aster", "model": "H110-U" },
+    { "sku": "DEMO-AUD-002", "name": "Aster Bluetooth Headset", "category": "DEMO_AUDIO", "brand": "Aster", "model": "H220-B" },
+    { "sku": "DEMO-AUD-003", "name": "Meridian Conference Speakerphone", "category": "DEMO_AUDIO", "brand": "Meridian", "model": "CSP-1" },
+    { "sku": "DEMO-AUD-004", "name": "Northstar Noise-Reducing Headset", "category": "DEMO_AUDIO", "brand": "Northstar", "model": "H330-N" },
+    { "sku": "DEMO-PRI-001", "name": "Aster Mono Laser Printer", "category": "DEMO_PRINTERS", "brand": "Aster", "model": "P110-M" },
+    { "sku": "DEMO-PRI-002", "name": "Aster Colour Laser Printer", "category": "DEMO_PRINTERS", "brand": "Aster", "model": "P220-C" },
+    { "sku": "DEMO-PRI-003", "name": "Meridian Network Multifunction Printer", "category": "DEMO_PRINTERS", "brand": "Meridian", "model": "MFP-420" },
+    { "sku": "DEMO-PRI-004", "name": "Northstar Mono Laser Printer", "category": "DEMO_PRINTERS", "brand": "Northstar", "model": "P310-M" },
+    { "sku": "DEMO-PWR-001", "name": "Aster 1.8m HDMI Cable", "category": "DEMO_POWER", "brand": "Aster", "model": "C-H18" },
+    { "sku": "DEMO-PWR-002", "name": "Meridian 100W USB-C Cable", "category": "DEMO_POWER", "brand": "Meridian", "model": "C-U100" },
+    { "sku": "DEMO-PWR-003", "name": "Northstar 6-Outlet Surge Strip", "category": "DEMO_POWER", "brand": "Northstar", "model": "PS6-S" },
+    { "sku": "DEMO-PWR-004", "name": "Aster 65W USB-C Laptop Charger", "category": "DEMO_POWER", "brand": "Aster", "model": "CH65-C" }
+  ]
+}

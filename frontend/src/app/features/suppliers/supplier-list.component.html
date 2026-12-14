@@ -1,0 +1,123 @@
+<main class="supplier-page" aria-labelledby="supplier-list-title">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">GLOBAL DIRECTORY</p>
+      <h1 #supplierTitle id="supplier-list-title" tabindex="-1">Suppliers</h1>
+      <p class="page-description">Browse supplier records and procurement relationships.</p>
+    </div>
+    @if (canManage()) { <a class="button-secondary add-supplier" routerLink="/suppliers/new"><span class="material-symbols-outlined" aria-hidden="true">add</span>Add supplier</a> }
+    <app-context-back-button></app-context-back-button>
+  </header>
+
+  <section class="filter-panel" aria-label="Filter suppliers">
+    <label class="field search-field">
+      <span>Search suppliers</span>
+      <span class="input-wrap"><span class="material-symbols-outlined" aria-hidden="true">search</span>
+        <input type="search" [formControl]="searchControl" placeholder="Search by supplier name or code" autocomplete="off" aria-label="Search by supplier name or code">
+      </span>
+    </label>
+    <label class="field status-field">
+      <span>Lifecycle status</span>
+      <select [formControl]="statusControl" aria-label="Filter by lifecycle status">
+        <option value="">All statuses</option>
+        @for (status of statuses; track status) { <option [value]="status">{{ statusLabel(status) }}</option> }
+      </select>
+    </label>
+    @if (canSeeGstin()) {
+      <label class="field gstin-field">
+        <span>GSTIN</span>
+        <input type="search" [formControl]="gstinControl" placeholder="Search by GSTIN" autocomplete="off" aria-label="Search by GSTIN" maxlength="15">
+      </label>
+    }
+    <button class="button-secondary clear-button" type="button" (click)="clearFilters()" [disabled]="!hasFilters()">
+      <span class="material-symbols-outlined" aria-hidden="true">filter_alt_off</span>Clear filters
+    </button>
+  </section>
+
+  @if (loading()) {
+    <section class="results-panel" aria-label="Supplier results loading">
+      <p class="sr-only" role="status" aria-live="polite">Loading suppliers</p>
+      <div class="skeleton-list" aria-hidden="true">
+        @for (item of [1, 2, 3, 4, 5]; track item) { <div class="skeleton-row"><span></span><span></span><span></span><span></span></div> }
+        @for (item of [1, 2, 3, 4, 5]; track item) { <div class="skeleton-card"><span></span><span></span><span></span></div> }
+      </div>
+    </section>
+  } @else if (failure(); as error) {
+    <section class="state-panel" [class.state-denied]="error.kind === 'forbidden'" [attr.aria-labelledby]="'supplier-list-state-title'">
+      <span class="state-icon material-symbols-outlined" aria-hidden="true">{{ error.kind === 'forbidden' ? 'lock' : 'error_outline' }}</span>
+      <h2 id="supplier-list-state-title">{{ error.kind === 'forbidden' ? 'Supplier directory access denied' : 'Unable to load suppliers' }}</h2>
+      <p>{{ error.message }}</p>
+      <button class="button-secondary" type="button" aria-label="Retry loading suppliers" (click)="loadPage()">Try again</button>
+    </section>
+  } @else if (total() === 0) {
+    <section class="state-panel empty-state" aria-labelledby="supplier-list-empty-title">
+      <span class="state-icon material-symbols-outlined" aria-hidden="true">factory</span>
+      <h2 id="supplier-list-empty-title">{{ hasFilters() ? 'No matching suppliers found' : 'No suppliers are available' }}</h2>
+      <p>{{ hasFilters() ? 'Adjust the search or lifecycle filters, or clear them to view the full directory.' : 'Supplier records will appear here when they are available in the global directory.' }}</p>
+      @if (hasFilters()) { <button class="button-secondary" type="button" (click)="clearFilters()">Clear filters</button> }
+    </section>
+  } @else {
+    <section class="results-panel" aria-label="Supplier directory results">
+      <div class="results-heading">
+        <h2>Supplier directory</h2>
+        <span class="result-total">{{ total() }} {{ total() === 1 ? 'supplier' : 'suppliers' }}</span>
+      </div>
+
+      <div class="table-scroll">
+        <table class="supplier-table">
+          <caption class="sr-only">Supplier directory results</caption>
+          <thead><tr>
+            <th scope="col">Supplier</th>
+            <th scope="col">Type</th>
+            @if (canSeeGstin()) { <th scope="col">GSTIN</th> }
+            <th scope="col">GST registration</th>
+            <th scope="col">Lead time</th>
+            <th scope="col">Lifecycle status</th>
+            <th scope="col"><span class="sr-only">Details</span></th>
+          </tr></thead>
+          <tbody>
+            @for (supplier of pageData()?.content ?? []; track supplier.id) {
+              <tr>
+                <td><a class="supplier-name" [routerLink]="['/suppliers', supplier.id]">{{ supplierName(supplier) }}</a><span class="supplier-code">{{ supplier.supplierCode }}</span></td>
+                <td>{{ supplier.supplierType ? humanizeStatus(supplier.supplierType) : 'Not provided' }}</td>
+                @if (canSeeGstin()) { <td class="mono-cell">{{ supplier.gstin || 'Not provided' }}</td> }
+                <td>{{ registrationLabel(supplier.gstRegistrationStatus) }}</td>
+                <td>{{ leadTimeLabel(supplier.leadTimeDays) }}</td>
+                <td><span class="status-badge" [class]="'status-badge ' + statusClass(supplier.lifecycleStatus)">{{ statusLabel(supplier.lifecycleStatus) }}</span></td>
+                <td><a class="view-link" [routerLink]="['/suppliers', supplier.id]" [attr.aria-label]="'View ' + supplierName(supplier)">View</a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="supplier-cards">
+        @for (supplier of pageData()?.content ?? []; track supplier.id) {
+          <article class="supplier-card">
+            <div class="card-topline">
+              <span class="supplier-code">{{ supplier.supplierCode }}</span>
+              <span class="status-badge" [class]="'status-badge ' + statusClass(supplier.lifecycleStatus)">{{ statusLabel(supplier.lifecycleStatus) }}</span>
+            </div>
+            <a class="supplier-name" [routerLink]="['/suppliers', supplier.id]">{{ supplierName(supplier) }}</a>
+            <dl class="card-facts">
+              <div><dt>Type</dt><dd>{{ supplier.supplierType ? humanizeStatus(supplier.supplierType) : 'Not provided' }}</dd></div>
+              <div><dt>GST registration</dt><dd>{{ registrationLabel(supplier.gstRegistrationStatus) }}</dd></div>
+              <div><dt>Lead time</dt><dd>{{ leadTimeLabel(supplier.leadTimeDays) }}</dd></div>
+              @if (canSeeGstin()) { <div><dt>GSTIN</dt><dd class="mono-cell">{{ supplier.gstin || 'Not provided' }}</dd></div> }
+            </dl>
+            <a class="card-link" [routerLink]="['/suppliers', supplier.id]" [attr.aria-label]="'View details for ' + supplierName(supplier)">View details <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+          </article>
+        }
+      </div>
+
+      <footer class="pagination" aria-label="Supplier results pagination">
+        <p aria-live="polite">Showing {{ firstItem() }}–{{ lastItem() }} of {{ total() }} suppliers</p>
+        <div class="page-controls">
+          <button type="button" class="button-secondary page-button" aria-label="Previous page" (click)="movePage(-1)" [disabled]="page() === 0"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span><span>Previous</span></button>
+          <span class="page-number" aria-current="page">Page {{ page() + 1 }} of {{ pageCount() }}</span>
+          <button type="button" class="button-secondary page-button" aria-label="Next page" (click)="movePage(1)" [disabled]="page() + 1 >= pageCount()"><span>Next</span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+        </div>
+      </footer>
+    </section>
+  }
+</main>

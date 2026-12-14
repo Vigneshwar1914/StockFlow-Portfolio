@@ -1,0 +1,125 @@
+<main class="supplier-details" aria-labelledby="supplier-details-title">
+  @if (loading() || failure()) { <header class="detail-heading sf-contextual-page-header"><h1>Supplier details</h1><app-context-back-button></app-context-back-button></header> }
+  @if (loading()) {
+    <section class="detail-state loading-state" aria-label="Supplier details loading">
+      <p role="status" aria-live="polite">Loading supplier details</p>
+      <span class="skeleton-line skeleton-heading" aria-hidden="true"></span>
+      <span class="skeleton-line" aria-hidden="true"></span>
+      <span class="skeleton-line skeleton-card" aria-hidden="true"></span>
+      <span class="skeleton-line skeleton-card" aria-hidden="true"></span>
+    </section>
+  } @else if (failure(); as error) {
+    <section class="detail-state" [class.denied-state]="error.kind === 'forbidden'" [class.not-found-state]="error.kind === 'not-found'" aria-live="polite">
+      <span class="state-icon material-symbols-outlined" aria-hidden="true">{{ error.kind === 'forbidden' ? 'lock' : error.kind === 'not-found' ? 'search_off' : 'error_outline' }}</span>
+      <h1 #supplierTitle id="supplier-details-title" tabindex="-1">{{ error.kind === 'forbidden' ? 'Supplier access denied' : error.kind === 'not-found' ? 'Supplier not found' : 'Unable to load supplier details' }}</h1>
+      <p>{{ error.kind === 'not-found' ? 'The requested supplier record does not exist or is no longer available.' : error.message }}</p>
+      @if (error.kind !== 'forbidden' && error.kind !== 'not-found') { <button class="button-secondary" type="button" (click)="retry()">Try again</button> }
+    </section>
+  } @else if (supplier(); as record) {
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a routerLink="/suppliers">Suppliers</a><span aria-hidden="true">/</span><span aria-current="page">{{ record.supplierCode }}</span></nav>
+    <header class="detail-heading sf-contextual-page-header">
+      <div class="heading-main">
+        <p class="eyebrow">SUPPLIER RECORD</p>
+        <h1 #supplierTitle id="supplier-details-title" tabindex="-1">{{ supplierName(record) }}</h1>
+        <p class="supplier-code">{{ record.supplierCode }}</p>
+        <span class="status-badge" [class]="'status-badge ' + statusClass(record.lifecycleStatus)">{{ statusLabel(record.lifecycleStatus) }}</span>
+      </div>
+      <app-context-back-button></app-context-back-button>
+    </header>
+    @if (canReadOffers() && !canManage()) { <a class="button-secondary offers-link" [routerLink]="['/supplier-offers']" [queryParams]="{supplierId:record.id}">View supplier offers</a> }
+
+    @if (canManage()) {
+      <nav class="record-actions" aria-label="Supplier actions">
+        <a class="button-primary" [routerLink]="['/suppliers',record.id,'edit']">Edit supplier</a>
+        <a class="button-secondary" [routerLink]="['/supplier-offers']" [queryParams]="{supplierId:record.id}">Supplier offers</a>
+        @if (record.lifecycleStatus === 'DRAFT') { <button type="button" class="button-secondary" (click)="submit()">Submit for approval</button> }
+        @if (record.lifecycleStatus === 'PENDING_APPROVAL') { <button type="button" class="button-secondary" (click)="loadApprovalHistory()">Load approval history</button>@if(canWithdrawSubmission()){<button type="button" class="button-secondary" (click)="withdrawSubmission()" [disabled]="!reason.value.trim()">Withdraw submission</button>}@if (canApprove()) { <button type="button" class="button-secondary" (click)="decide('APPROVED')" [disabled]="!reason.value.trim()">Approve</button><button type="button" class="button-secondary" (click)="decide('RETURNED')" [disabled]="!reason.value.trim()">Return</button><button type="button" class="button-secondary" (click)="decide('REJECTED')" [disabled]="!reason.value.trim()">Reject</button> } }
+        @if (record.lifecycleStatus === 'ACTIVE') { <button type="button" class="button-secondary" (click)="transition('suspensions')" [disabled]="!reason.value.trim()">Suspend</button> }
+        @if (record.lifecycleStatus === 'SUSPENDED') { <button type="button" class="button-secondary" (click)="transition('reinstatements')" [disabled]="!reason.value.trim()">Reinstate</button><button type="button" class="button-secondary" (click)="transition('archivals')" [disabled]="!reason.value.trim()">Archive</button> }
+        @if (record.lifecycleStatus === 'ARCHIVED') { <button type="button" class="button-secondary" (click)="transition('restorations')" [disabled]="!reason.value.trim()">Restore</button> }
+      </nav>
+      @if (record.lifecycleStatus !== 'ARCHIVED') { <label class="reason-field">Reason for approval or lifecycle action<input [formControl]="reason" maxlength="2000" autocomplete="off"></label> }
+      @if (actionError()) { <p class="action-error" role="alert">{{ actionError() }}</p> } @if (actionNotice()) { <p class="action-notice" role="status">{{ actionNotice() }}</p> }
+    }
+
+    @if (record.duplicateWarnings.length) {
+      <aside class="notice" aria-label="Supplier record advisories">
+        <span class="material-symbols-outlined" aria-hidden="true">info</span>
+        <div><h2>Record advisories</h2><ul>@for (warning of record.duplicateWarnings; track warning) { <li>{{ warning }}</li> }</ul></div>
+      </aside>
+    }
+
+    <section class="detail-card" aria-labelledby="supplier-information-title">
+      <div class="card-heading"><div><h2 id="supplier-information-title">Supplier information</h2><p>Global supplier directory identity and lifecycle status.</p></div></div>
+      <dl class="detail-grid">
+        <div><dt>Supplier code</dt><dd class="mono-value">{{ record.supplierCode }}</dd></div>
+        <div><dt>Legal name</dt><dd>{{ record.legalName || 'Not provided' }}</dd></div>
+        <div><dt>Trading name</dt><dd>{{ record.tradingName || 'Not provided' }}</dd></div>
+        <div><dt>Supplier type</dt><dd>{{ supplierType(record.supplierType) }}</dd></div>
+        <div><dt>GST registration status</dt><dd>{{ registrationLabel(record.gstRegistrationStatus) }}</dd></div>
+        <div><dt>Lead time</dt><dd>{{ record.leadTimeDays === null ? 'Not provided' : record.leadTimeDays + ' days' }}</dd></div>
+        <div class="wide-field"><dt>Description</dt><dd>{{ record.description || 'Not provided' }}</dd></div>
+      </dl>
+    </section>
+
+    @if (canSeeGstin()) {
+      <section class="detail-card" aria-labelledby="supplier-tax-title">
+        <div class="card-heading"><div><h2 id="supplier-tax-title">Tax information</h2><p>Registration details available to supplier managers.</p></div></div>
+        <dl class="detail-grid"><div><dt>GSTIN</dt><dd class="mono-value" aria-label="Supplier GSTIN">{{ record.gstin || 'Not provided' }}</dd></div><div><dt>Registration status</dt><dd>{{ registrationLabel(record.gstRegistrationStatus) }}</dd></div></dl>
+      </section>
+    }
+
+    @if (canManage()) {
+      <section class="detail-card" aria-labelledby="supplier-commercial-title">
+        <div class="card-heading"><div><h2 id="supplier-commercial-title">Commercial information</h2><p>Supplier terms recorded on this master profile.</p></div></div>
+        <dl class="detail-grid">
+          <div><dt>Payment terms</dt><dd>{{ record.paymentTermType ? humanizeStatus(record.paymentTermType) : 'Not provided' }}</dd></div>
+          <div><dt>Credit days</dt><dd>{{ record.creditDays === null ? 'Not provided' : record.creditDays + ' days' }}</dd></div>
+          <div><dt>Minimum order value</dt><dd><app-money-amount [text]="minimumOrderLabel(record.minimumOrderValue)" /></dd></div>
+          <div><dt>Record version</dt><dd class="mono-value">{{ record.version }}</dd></div>
+          <div class="wide-field"><dt>Internal notes</dt><dd class="preserve-lines">{{ record.internalNotes || 'No internal notes' }}</dd></div>
+        </dl>
+      </section>
+
+      <section class="detail-card" aria-labelledby="supplier-contacts-title">
+        <div class="card-heading"><div><h2 id="supplier-contacts-title">Contact information</h2><p>Active supplier contacts for purchasing and dispatch coordination.</p></div></div>
+        @if (record.contacts.length) {
+          <div class="contact-list">
+            @for (contact of record.contacts; track contact.id) {
+              <article class="contact-card">
+                <div class="contact-name">{{ contact.name }} @if (contact.primary) { <span class="primary-tag">Primary</span> }</div>
+                @if(!contact.active){<span class="muted-tag">Inactive history</span>}
+                @if (contact.designation) { <p>{{ contact.designation }}</p> }
+                @if (contact.email) { <a [href]="'mailto:' + contact.email">{{ contact.email }}</a> }
+                @if (contact.phone) { <a [href]="'tel:' + contact.phone">{{ contact.phone }}</a> }
+                @if(record.lifecycleStatus!=='ARCHIVED' && contact.active){<div class="inline-actions"><button type="button" class="button-secondary" (click)="editContact(contact)">Edit contact</button><button type="button" class="button-secondary" (click)="deactivateContact(contact.id)" [disabled]="!reason.value.trim()">Deactivate</button></div>}
+                @if(selectedContactId()===contact.id){<form class="inline-entry" (ngSubmit)="saveContact(contact.id)"><label>Name<input [formControl]="contactName" required></label><label>Designation<input [formControl]="contactDesignation"></label><label>Email<input type="email" [formControl]="contactEmail"></label><label>Phone<input [formControl]="contactPhone"></label><label class="check-field"><input type="checkbox" [formControl]="contactPrimary">Primary contact</label><button class="button-secondary" type="submit">Save contact</button><button class="button-secondary" type="button" (click)="selectedContactId.set(null)">Cancel</button></form>}
+              </article>
+            }
+          </div>
+        } @else { <p class="section-empty">No active contact details are recorded.</p> }
+        @if (record.lifecycleStatus !== 'ARCHIVED') { <form class="inline-entry" (ngSubmit)="addContact()"><label>Contact name<input [formControl]="contactName" maxlength="200" required></label><label>Email<input type="email" [formControl]="contactEmail"></label><button class="button-secondary" type="submit">Add contact</button></form> }
+      </section>
+
+      <section class="detail-card" aria-labelledby="supplier-address-title">
+        <div class="card-heading"><div><h2 id="supplier-address-title">Business addresses</h2><p>Registered and dispatch addresses on the supplier profile.</p></div></div>
+        @if (record.addresses.length) {
+          <div class="address-list">
+            @for (address of record.addresses; track address.id + address.type) {
+              <article class="address-card"><div class="address-heading"><h3>{{ humanizeStatus(address.type) }}</h3>@if (address.defaultAddress) { <span class="primary-tag">Default</span> }@if(!address.active){<span class="muted-tag">Inactive history</span>}</div><p>{{ addressLabel(address) }}</p>
+                @if(record.lifecycleStatus!=='ARCHIVED' && address.active && (record.lifecycleStatus==='DRAFT' || address.type!=='REGISTERED')){<div class="inline-actions"><button type="button" class="button-secondary" (click)="editAddress(address)">Edit address</button><button type="button" class="button-secondary" (click)="deactivateAddress(address.id)" [disabled]="!reason.value.trim()">Deactivate</button></div>}
+                @if(selectedAddressId()===address.id){<form class="inline-entry address-entry" (ngSubmit)="saveAddress(address)"><label>Address line<input [formControl]="addressLine" required></label><label>Line 2<input [formControl]="addressLine2"></label><label>City<input [formControl]="addressCity" required></label><label>State<input [formControl]="addressState" required></label><label>Postal code<input [formControl]="addressPostal" required></label><label class="check-field"><input type="checkbox" [formControl]="addressDefault">Default address</label><button class="button-secondary" type="submit">Save address</button><button class="button-secondary" type="button" (click)="selectedAddressId.set(null)">Cancel</button></form>}
+              </article>
+            }
+          </div>
+        } @else { <p class="section-empty">No active business addresses are recorded.</p> }
+        @if (record.lifecycleStatus !== 'ARCHIVED') { <form class="inline-entry address-entry" (ngSubmit)="addAddress()"><label>Address type<select [formControl]="addressType">@if(record.lifecycleStatus==='DRAFT'){<option value="REGISTERED">Registered</option>}<option value="BILLING">Billing</option><option value="DISPATCH">Dispatch</option></select></label><label>Address line<input [formControl]="addressLine" required></label><label>Line 2<input [formControl]="addressLine2"></label><label>City<input [formControl]="addressCity" required></label><label>State<input [formControl]="addressState" required></label><label>Postal code<input [formControl]="addressPostal" required></label><label class="check-field"><input type="checkbox" [formControl]="addressDefault">Default for this address type</label><button class="button-secondary" type="submit">Add address</button></form> }
+      </section>
+      @if (record.lifecycleStatus === 'ACTIVE' || record.lifecycleStatus === 'SUSPENDED') {
+        <section class="detail-card amendment-card" aria-labelledby="supplier-amendment-title"><div class="card-heading"><div><h2 id="supplier-amendment-title">Sensitive amendments</h2><p>Legal identity and registered address changes require independent approval. GSTIN changes require a separate supplier record.</p></div></div><label>Proposed legal name<input [formControl]="amendmentLegalName" maxlength="200" [placeholder]="record.legalName || 'Keep current name'"></label><label>Proposed registered address<input [formControl]="addressLine" maxlength="200" placeholder="Keep current address"></label><label>City<input [formControl]="addressCity"></label><label>State<input [formControl]="addressState"></label><label>Postal code<input [formControl]="addressPostal"></label><button class="button-secondary" type="button" (click)="proposeAmendment()" [disabled]="!reason.value.trim()">Submit amendment</button><label>Amendment reason<input [formControl]="reason" maxlength="2000" required></label><button class="button-secondary" type="button" (click)="loadAmendments()">Load amendment history</button>@for(item of amendmentHistory();track item.id){<article class="history-entry"><strong>{{humanizeStatus(item.action)}}</strong><span>{{item.reason}}</span>@if(item.action==='SUBMITTED' && amendmentPending(item.amendmentId) && canApprove()){<button type="button" class="button-secondary" (click)="decideAmendment(item.amendmentId,'APPROVED')">Approve amendment</button><button type="button" class="button-secondary" (click)="decideAmendment(item.amendmentId,'REJECTED')">Reject amendment</button>}</article>}</section>
+      }
+    }
+
+    <footer class="record-meta"><span>Created {{ record.createdAt | date:'mediumDate' }}</span><span>Updated {{ record.updatedAt | date:'mediumDate' }}</span></footer>
+  }
+</main>

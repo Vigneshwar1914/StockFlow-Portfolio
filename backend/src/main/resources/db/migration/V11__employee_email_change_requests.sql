@@ -1,0 +1,22 @@
+CREATE TABLE employee_email_change_requests (
+    id BINARY(16) NOT NULL PRIMARY KEY,
+    employee_id BINARY(16) NOT NULL,
+    initiated_by BINARY(16) NOT NULL,
+    original_email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs NOT NULL,
+    proposed_email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs NOT NULL,
+    token_hash BINARY(32) NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    expires_at TIMESTAMP(6) NOT NULL,
+    consumed_at TIMESTAMP(6) NULL,
+    invalidated_at TIMESTAMP(6) NULL,
+    CONSTRAINT fk_email_change_employee FOREIGN KEY (employee_id) REFERENCES employees(id),
+    CONSTRAINT fk_email_change_initiator FOREIGN KEY (initiated_by) REFERENCES employees(id),
+    CONSTRAINT uq_email_change_token UNIQUE (token_hash),
+    INDEX ix_email_change_employee_created (employee_id, created_at),
+    INDEX ix_email_change_proposed (proposed_email),
+    CHECK (original_email = LOWER(TRIM(original_email))),
+    CHECK (proposed_email = LOWER(TRIM(proposed_email))),
+    CHECK (original_email <> proposed_email),
+    CHECK (expires_at > created_at),
+    CHECK (consumed_at IS NULL OR invalidated_at IS NULL)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

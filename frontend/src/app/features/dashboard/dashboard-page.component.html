@@ -1,0 +1,75 @@
+<section class="dashboard-page" aria-labelledby="dashboard-title">
+  <header class="page-heading">
+    <div><p class="eyebrow">OPERATIONS / OVERVIEW</p><h1 id="dashboard-title">Operations dashboard</h1><p class="heading-subtitle">A clear view of inventory and order activity.</p></div>
+    <button class="secondary-button" type="button" (click)="load()" [disabled]="refreshing()"><span class="material-symbols-outlined" aria-hidden="true">refresh</span>{{ refreshing() ? 'Refreshing' : 'Refresh data' }}</button>
+  </header>
+
+  @if (access().kind === 'none') {
+    <section class="surface-card empty-state" role="status"><span class="material-symbols-outlined" aria-hidden="true">warehouse</span><strong>No warehouse access is available.</strong><p>Ask an administrator to assign you to a warehouse before opening the dashboard.</p></section>
+  } @else if (access().kind === 'warehouses' && authorizedWarehouseIds.length > 1) {
+    <label class="warehouse-scope"><span>Dashboard warehouse</span><select aria-label="Dashboard warehouse" [value]="selectedWarehouseId()" (change)="selectWarehouse($any($event.target).value)"><option value="" disabled>Choose a warehouse</option>@for (id of authorizedWarehouseIds; track id) {
+      @if (warehouseLabels().get(id); as label) { <option [value]="id">{{ label }}</option> }
+    }</select></label>
+  } @else if (warehouseLabels().get(selectedWarehouseId()); as label) {
+    <p class="warehouse-scope">Dashboard warehouse <strong>{{ label }}</strong></p>
+  }
+  @if (labelsLoading()) {
+    <p role="status">Loading warehouse names...</p>
+  } @else if (warehouseLabels().size < authorizedWarehouseIds.length) {
+    <p role="status">Some warehouse names are unavailable.
+      <button type="button" class="secondary-button" (click)="loadWarehouseLabels()">Retry</button>
+    </p>
+  }
+
+  @if (access().kind !== 'none' && access().kind === 'warehouses' && !selectedWarehouseId()) {
+    <section class="surface-card empty-state" role="status"><span class="material-symbols-outlined" aria-hidden="true">tune</span><strong>Choose a warehouse to view its dashboard.</strong></section>
+  } @else if (access().kind !== 'none' && loading()) {
+    <div class="metric-grid" aria-label="Loading dashboard" aria-busy="true">@for (n of [1,2,3,4,5]; track n) { <div class="metric-card skeleton-card"><span></span><strong></strong><small></small></div> }</div>
+    <div class="loading-block"><span></span><span></span></div>
+  } @else if (error()) {
+    <section class="error-state" role="alert"><span class="material-symbols-outlined" aria-hidden="true">cloud_off</span><div><strong>We couldn't load your dashboard.</strong><p>{{ error() }}</p></div><button class="secondary-button" type="button" (click)="load()">Try again</button></section>
+  } @else if (data(); as dashboard) {
+    <section class="metric-grid" aria-label="Inventory and order summary">
+      <article class="metric-card"><div class="metric-label"><span>ACTIVE PRODUCTS</span><span class="metric-index">01</span></div><strong class="metric-value">{{ (dashboard.activeProducts | number) ?? 'Unavailable' }}</strong><small>{{ access().kind === 'warehouses' ? 'Enabled at this warehouse' : 'In the product catalog' }}</small></article>
+      @if (dashboard.inventoryValuation !== null) { <article class="metric-card"><div class="metric-label"><span>INVENTORY VALUE</span><span class="material-symbols-outlined metric-symbol" aria-hidden="true">account_balance</span></div><strong class="metric-value currency-value"><app-money-amount [text]="kpiMoney(dashboard.inventoryValuation)" /></strong><small>Authorized carrying value</small></article> }
+      <article class="metric-card"><div class="metric-label"><span>LOW STOCK</span><span class="status-dot rust-dot"></span></div><strong class="metric-value">{{ (dashboard.lowStockProducts | number) ?? 'Unavailable' }}</strong><small>Positive sellable stock at or below threshold</small></article>
+      <article class="metric-card"><div class="metric-label"><span>PURCHASE ORDERS</span><span class="material-symbols-outlined metric-symbol" aria-hidden="true">shopping_bag</span></div><strong class="metric-value">{{ dashboard.pendingPurchaseOrders | number }}</strong><small>Awaiting completion</small></article>
+      <article class="metric-card"><div class="metric-label"><span>PENDING APPROVALS</span><span class="status-dot pine-dot"></span></div><strong class="metric-value">{{ dashboard.pendingApprovals | number }}</strong><small>Require an independent decision</small></article>
+    </section>
+
+    <section class="secondary-metrics" aria-label="Additional operational counts">
+      <div><span class="status-dot critical-dot"></span><span>Out of stock</span><strong>{{ dashboard.outOfStockProducts | number }}</strong></div>
+      <div><span class="status-dot rust-dot"></span><span>Sales orders pending</span><strong>{{ dashboard.pendingSalesOrders | number }}</strong></div>
+      <div><span class="status-dot sage-dot"></span><span>Transfers in progress</span><strong>{{ dashboard.pendingTransfers | number }}</strong></div>
+    </section>
+
+    <div class="analytics-grid" [class.single-panel]="dashboard.inventoryValuation === null">
+      <section class="surface-card chart-card" aria-labelledby="monthly-title">
+        <header class="card-heading"><div><p class="eyebrow">PURCHASES & SALES</p><h2 id="monthly-title">Monthly activity</h2></div><span class="range-label">Last 6 months</span></header>
+        @if (hasFinancialActivity) { <div class="chart-area"><canvas #monthlyChart aria-label="Monthly purchase and sales totals" role="img"></canvas></div> }
+        @else if (hasFinancialAccess) { <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">bar_chart</span><strong>No purchase or sales activity yet.</strong><p>Monthly totals will appear here after orders are recorded.</p></div> }
+        @else { <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">bar_chart</span><strong>Monthly totals aren't available for this role.</strong><p>Financial activity appears here when your access permits it.</p></div> }
+      </section>
+
+      @if (dashboard.inventoryValuation !== null) {
+        <section class="surface-card warehouse-card" aria-labelledby="warehouse-title"><header class="card-heading"><div><p class="eyebrow">INVENTORY VALUE</p><h2 id="warehouse-title">By warehouse</h2></div></header>
+          @if (dashboard.warehouseValuations.length) { <div class="warehouse-list">@for (warehouse of dashboard.warehouseValuations; track warehouse.warehouseId) { <div class="warehouse-row"><div class="warehouse-name"><span class="warehouse-icon material-symbols-outlined" aria-hidden="true">warehouse</span><span>{{ warehouse.warehouseName }}</span></div><strong><app-money-amount [text]="currency(warehouse.inventoryValuation)" /></strong></div> }</div> }
+          @else { <div class="empty-state compact-empty"><span class="material-symbols-outlined" aria-hidden="true">warehouse</span><strong>No warehouse valuation is available.</strong><p>Warehouse totals will appear when visible inventory is recorded.</p></div> }
+        </section>
+      }
+    </div>
+
+    <div class="lower-grid">
+      <section class="surface-card activity-card" aria-labelledby="activity-title"><header class="card-heading"><div><p class="eyebrow">INVENTORY LEDGER</p><h2 id="activity-title">Recent activity</h2></div><a routerLink="/inventory">Inventory <span class="material-symbols-outlined" aria-hidden="true">arrow_outward</span></a></header>
+        @if (dashboard.recentActivity.length) { <div class="activity-list">@for (activity of dashboard.recentActivity; track activity.movementId) { <article class="activity-row"><span class="activity-mark material-symbols-outlined" aria-hidden="true">{{ activity.movementType === 'RECEIPT' || activity.movementType === 'OPENING_STOCK' ? 'south_west' : 'north_east' }}</span><div class="activity-copy"><strong>{{ activity.productName }}</strong><span>{{ humanizeStatus(activity.movementType) }} · {{ activity.warehouseName }}</span></div><time>{{ activity.occurredAt | date:'MMM d, h:mm a' }}</time></article> }</div> }
+        @else { <div class="empty-state compact-empty"><span class="material-symbols-outlined" aria-hidden="true">inventory</span><strong>No stock activity yet</strong><p>Completed inventory movements will appear here.</p></div> }
+      </section>
+      <section class="surface-card alerts-card" aria-labelledby="alerts-title"><header class="card-heading"><div><p class="eyebrow">NEEDS ATTENTION</p><h2 id="alerts-title">Alerts <span class="alert-count">{{ alerts()?.totalElements ?? 0 }}</span></h2></div><a routerLink="/alerts">View all alerts <span class="material-symbols-outlined" aria-hidden="true">arrow_outward</span></a></header>
+        @if (alertsError()) { <div class="empty-state compact-empty" role="alert"><strong>Alerts couldn't load.</strong><p>{{ alertsError() }}</p><button class="text-button" type="button" (click)="load()">Try again</button></div> }
+        @else if (alertsLoading()) { <div class="empty-state compact-empty" role="status"><strong>Loading alerts...</strong></div> }
+        @else if (alerts()?.content?.length) { <div class="alert-list">@for (alert of alerts()?.content ?? []; track alert.resourceId + alert.type) { <article class="dashboard-alert"><span class="alert-indicator" [class.critical]="alert.type === 'OUT_OF_STOCK' || alert.type === 'OVERDUE_PURCHASE_ORDER'"></span><div><strong>{{ alert.title.replaceAll('_', ' ') }}</strong><p>{{ formatAlertDetail(alert) }}</p><time>{{ alert.occurredAt | date:'MMM d, h:mm a' }}</time></div></article> }</div> }
+        @else { <div class="empty-state compact-empty"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span><strong>Nothing needs attention</strong><p>Open alerts will appear here when business records require action.</p></div> }
+      </section>
+    </div>
+  }
+</section>

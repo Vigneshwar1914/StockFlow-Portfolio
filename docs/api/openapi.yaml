@@ -1,0 +1,2745 @@
+openapi: 3.1.1
+info:
+  title: StockFlow API
+  version: 1.0.0
+  description: >-
+    StockFlow browser API for authentication, employee access, catalogue, suppliers,
+    warehouses, inventory, procurement, sales, transfers, adjustments, reporting,
+    audit and settings. API-Version defaults to 1.0.
+    Business API requests authenticated with an explicit Bearer access token do
+    not require CSRF. Unsafe requests to authentication and employee routes require
+    CSRF protection even with a bearer token. Cookie-based operations retain CSRF protection.
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: localhost:8443
+tags:
+  - name: Authentication
+  - name: Account lifecycle
+  - name: Sessions
+  - name: Current employee
+  - name: Employee administration
+  - name: Catalogue
+  - name: Product-warehouse mappings
+  - name: Product commercial configuration
+  - name: Suppliers
+  - name: Supplier offers and quotations
+  - name: Warehouse administration
+  - name: Global grants
+  - name: Inventory
+  - name: Procurement
+  - name: Warehouse transfers
+  - name: Stock adjustments
+  - name: Customers
+  - name: Sales orders
+  - name: Dashboard and alerts
+  - name: Reports and audit
+  - name: Settings
+security: []
+paths:
+  /api/warehouse-transfers:
+    get:
+      tags: [Warehouse transfers]
+      summary: List transfers visible at a warehouse
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: warehouseId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      responses:
+        '200': { description: Paginated transfers }
+        '401': { description: Authentication required }
+        '403': { description: Warehouse access denied }
+    post:
+      tags: [Warehouse transfers]
+      summary: Create a draft between two enabled warehouse mappings
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotencyKey, sourceWarehouseId, destinationWarehouseId, lines, reason]
+              properties:
+                idempotencyKey: { type: string, format: uuid }
+                sourceWarehouseId: { type: string, format: uuid }
+                destinationWarehouseId: { type: string, format: uuid }
+                reason: { type: string, maxLength: 1000 }
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [productId, quantity]
+                    properties:
+                      productId: { type: string, format: uuid }
+                      quantity: { type: number, exclusiveMinimum: 0 }
+      responses:
+        '201': { description: Draft transfer created }
+        '400': { description: Invalid transfer }
+  /api/warehouse-transfers/{id}:
+    get:
+      tags: [Warehouse transfers]
+      summary: Get transfer details
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Transfer details }
+        '404': { description: Transfer not found }
+  /api/warehouse-transfers/{id}/submission:
+    post:
+      tags: [Warehouse transfers]
+      summary: Reserve stock and submit for independent approval
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Pending transfer }
+        '409': { description: Stale transfer or unavailable stock }
+  /api/warehouse-transfers/{id}/approval-decisions:
+    post:
+      tags: [Warehouse transfers]
+      summary: Approve or reject a pending transfer
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Decided transfer }
+        '403': { description: Independent reviewer required }
+  /api/warehouse-transfers/{id}/dispatches:
+    post:
+      tags: [Warehouse transfers]
+      summary: Dispatch reserved quantities into transit
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Updated transfer }
+        '409': { description: Insufficient reservation or duplicate conflict }
+  /api/warehouse-transfers/{id}/receipts:
+    post:
+      tags: [Warehouse transfers]
+      summary: Receive in-transit quantities at destination
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Updated transfer }
+        '409': { description: Receipt exceeds in-transit quantity }
+  /api/warehouse-transfers/{id}/cancellation:
+    post:
+      tags: [Warehouse transfers]
+      summary: Cancel remaining undispatched quantity and release reservation
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Updated transfer }
+  /api/inventory/adjustments:
+    get:
+      tags: [Stock adjustments]
+      summary: List warehouse adjustments
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: warehouseId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      responses:
+        '200': { description: Paginated adjustments }
+    post:
+      tags: [Stock adjustments]
+      summary: Submit a stock correction for independent approval
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotencyKey, mappingId, warehouseId, expectedBalanceVersion, sellableDelta, damagedDelta, quarantinedDelta, reason]
+              properties:
+                idempotencyKey: { type: string, format: uuid }
+                mappingId: { type: string, format: uuid }
+                warehouseId: { type: string, format: uuid }
+                expectedBalanceVersion: { type: integer, minimum: 0 }
+                sellableDelta: { type: number }
+                damagedDelta: { type: number }
+                quarantinedDelta: { type: number }
+                unitCost: { type: number, minimum: 0 }
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '201': { description: Pending adjustment }
+        '409': { description: Balance version or reservation conflict }
+  /api/inventory/adjustments/{id}:
+    get:
+      tags: [Stock adjustments]
+      summary: Get adjustment details
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Adjustment }
+  /api/inventory/adjustments/{id}/approval-decisions:
+    post:
+      tags: [Stock adjustments]
+      summary: Approve or reject an adjustment; approval posts atomically
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Decided adjustment }
+        '403': { description: Independent reviewer required }
+  /api/customers:
+    get:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      description: Search and paginate customer records. Requires the Customer Manage global capability.
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [DRAFT, PENDING_APPROVAL, ACTIVE, REJECTED, SUSPENDED, ARCHIVED] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Customer page. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+    post:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      description: Creates a customer draft with contact, billing and shipping details.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [legalName, billingLine1, billingCity, billingState, billingPostalCode, shippingLine1, shippingCity, shippingState, shippingPostalCode]
+              properties:
+                legalName: { type: string, maxLength: 200 }
+                contactName: { type: [string, 'null'] }
+                email: { type: [string, 'null'], format: email }
+                phone: { type: [string, 'null'] }
+                gstin: { type: [string, 'null'], maxLength: 15 }
+                paymentTerms: { type: [string, 'null'], maxLength: 200 }
+                billingLine1: { type: string }
+                billingLine2: { type: [string, 'null'] }
+                billingCity: { type: string }
+                billingState: { type: string }
+                billingPostalCode: { type: string }
+                shippingLine1: { type: string }
+                shippingLine2: { type: [string, 'null'] }
+                shippingCity: { type: string }
+                shippingState: { type: string }
+                shippingPostalCode: { type: string }
+      responses: { '201': { description: Customer draft. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/customers/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Customer details. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+    put:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      description: Updates an editable customer draft using optimistic version control.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, legalName, billingLine1, billingCity, billingState, billingPostalCode, shippingLine1, shippingCity, shippingState, shippingPostalCode], properties: { expectedVersion: { type: integer, format: int64 }, legalName: { type: string }, contactName: { type: [string, 'null'] }, email: { type: [string, 'null'] }, phone: { type: [string, 'null'] }, gstin: { type: [string, 'null'] }, paymentTerms: { type: [string, 'null'] }, billingLine1: { type: string }, billingLine2: { type: [string, 'null'] }, billingCity: { type: string }, billingState: { type: string }, billingPostalCode: { type: string }, shippingLine1: { type: string }, shippingLine2: { type: [string, 'null'] }, shippingCity: { type: string }, shippingState: { type: string }, shippingPostalCode: { type: string } } } } } }
+      responses: { '200': { description: Updated customer. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/customers/{id}/approval-submissions:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionRequest' } } } }
+      responses: { '200': { description: Customer submitted for review. } }
+  /api/customers/{id}/approval-decisions:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      description: Requires a recently authenticated Super Admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, outcome, reason]
+              properties:
+                expectedVersion: { type: integer, format: int64 }
+                outcome: { type: string, enum: [APPROVED, REJECTED] }
+                reason: { type: string, maxLength: 1000 }
+      responses: { '200': { description: Customer approval decision. }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/customers/{id}/{action}:
+    post:
+      tags: [Customers]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: action, in: path, required: true, schema: { type: string, enum: [suspend, reinstate, archive] } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReasonVersionRequest' } } } }
+      responses: { '200': { description: Updated customer lifecycle. }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/sales-orders/customer-options:
+    get:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Active customer choices for an order creator with SELLING_PRICE_MANAGE.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200':
+          description: Customer identities ordered by legal name and ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, page, size, totalElements]
+                properties:
+                  page: { type: integer }
+                  size: { type: integer }
+                  totalElements: { type: integer }
+                  content:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, customerCode, legalName]
+                      properties:
+                        id: { type: string, format: uuid }
+                        customerCode: { type: string }
+                        legalName: { type: string }
+        '403': { description: Sales order creation permission is required. }
+  /api/sales-orders:
+    get:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Authorized order page with warehouseCode and warehouseName for each order's warehouse. Prices and totals are omitted without selling-price read permission.
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Sales order page. }, '403': { $ref: '#/components/responses/Forbidden' } }
+    post:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Creates an order draft from configured product selling prices and GST snapshots.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId, warehouseId, idempotencyKey, lines, reason]
+              properties:
+                customerId: { type: string, format: uuid }
+                warehouseId: { type: string, format: uuid }
+                idempotencyKey: { type: string, format: uuid }
+                reason: { type: string }
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [productId, quantity]
+                    properties:
+                      productId: { type: string, format: uuid }
+                      unitCode: { type: [string, 'null'], maxLength: 3 }
+                      quantity: { type: number, exclusiveMinimum: 0 }
+                      discountPercent: { type: number, minimum: 0, maximum: 100 }
+      responses: { '201': { description: Draft order. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/sales-orders/{id}:
+    get:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Order details including warehouseCode, warehouseName and line snapshots. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/sales-orders/{id}/submissions:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Atomically reserves sellable stock before independent approval.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReasonVersionRequest' } } } }
+      responses: { '200': { description: Submitted order with active reservations. }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/sales-orders/{id}/approval-decisions:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Requires a recently authenticated Super Admin independent of the order creator. Rejection releases reservations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, outcome, reason]
+              properties:
+                expectedVersion: { type: integer, format: int64 }
+                outcome: { type: string, enum: [APPROVED, REJECTED] }
+                reason: { type: string }
+      responses: { '200': { description: Approval decision. }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/sales-orders/{id}/payment-clearances:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Records a manually verified external payment reference for the exact order total. No payment gateway is connected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [externalReference, reason]
+              properties:
+                externalReference: { type: string, maxLength: 120 }
+                reason: { type: string }
+      responses: { '200': { description: Payment clearance and confirmed order. }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/sales-orders/{id}/cancellations:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Cancels an eligible order and releases all undispatched reservations.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReasonVersionRequest' } } } }
+      responses: { '200': { description: Cancelled order. }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/sales-orders/{id}/dispatches:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [Sales orders]
+      security: [{ bearerAuth: [] }]
+      description: Warehouse Inventory Manager dispatch. Each stock issue, weighted-average carrying-value reduction, reservation update and audit row commits atomically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotencyKey, lines, reason]
+              properties:
+                idempotencyKey: { type: string, format: uuid }
+                reason: { type: string }
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [orderLineId, quantity]
+                    properties:
+                      orderLineId: { type: string, format: uuid }
+                      quantity: { type: number, exclusiveMinimum: 0 }
+      responses: { '201': { description: Posted dispatch. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/purchase-orders:
+    get:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Paginated purchase orders. Filter by warehouse, supplier and status. Commercial values are returned only to actors with purchase-cost read permission.
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: supplierId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [DRAFT, PENDING_APPROVAL, APPROVED, REJECTED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Purchase order page. }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Creates a draft from current active supplier offers and quotes. Procurement Manager permission is required; new orders require active supplier, warehouse and enabled product mappings.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrderCreate' } } } }
+      responses:
+        '201': { description: Draft purchase order. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/purchase-orders/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Gets a purchase order within authorized warehouse scope. Commercial values are permission-filtered.
+      responses: { '200': { description: Purchase order and line snapshots. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/purchase-orders/{id}/submit:
+    post:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Submits a draft for independent approval after rechecking supplier, offer, quote, product tax and mapping status.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionedReason' } } } }
+      responses: { '200': { description: Order submitted. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/purchase-orders/{id}/decision:
+    post:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Recently reauthenticated Super Admin independently approves or rejects; the creator cannot approve their own order.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrderDecision' } } } }
+      responses: { '200': { description: Decision recorded. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/purchase-orders/{id}/cancel:
+    post:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionedReason' } } } }
+      responses: { '200': { description: Order cancelled if no owned quantity has been received. }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/goods-receipts:
+    get:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Paginated receipt history scoped to an authorized warehouse or purchase-cost reader.
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: purchaseOrderId, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Goods receipt page. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+    post:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      description: Posts a receipt against an approved order. Only accepted quantities enter sellable stock; damaged accepted goods enter damaged stock; rejected supplier-owned goods do not enter inventory. Receipt, cost valuation, ledger and audit are atomic and idempotent.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/GoodsReceiptCreate' } } } }
+      responses: { '201': { description: Posted receipt. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/goods-receipts/{id}:
+    get:
+      tags: [Procurement]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Goods receipt detail. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/inventory/balances:
+    get:
+      tags: [Inventory]
+      security: [{ bearerAuth: [] }]
+      description: Returns paginated balance buckets for a warehouse-readable scope. Omit warehouseId only as Super Admin. availableQuantity is sellableQuantity less the remaining active sales-order and warehouse-transfer reservations; damaged and quarantined quantities are excluded. carryingValue is omitted unless the current actor has Super Admin or PURCHASE_COST_READ authority.
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Inventory balances., content: { application/json: { schema: { $ref: '#/components/schemas/InventoryBalancePage' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/inventory/movements:
+    get:
+      tags: [Inventory]
+      security: [{ bearerAuth: [] }]
+      description: Paginated immutable movement history for a warehouse the actor can read. Carrying value deltas are omitted without Super Admin or PURCHASE_COST_READ authority.
+      parameters:
+        - { name: warehouseId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: mappingId, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Scoped movement history., content: { application/json: { schema: { $ref: '#/components/schemas/InventoryMovementPage' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/inventory/opening-stock:
+    get:
+      tags: [Inventory]
+      security: [{ bearerAuth: [] }]
+      description: Lists opening-stock requests in an authorized warehouse scope; only Super Admin can omit warehouseId. Unit cost is omitted without purchase-cost read authority.
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, APPROVED, REJECTED] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Opening-stock requests., content: { application/json: { schema: { $ref: '#/components/schemas/OpeningStockPage' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Inventory]
+      security: [{ bearerAuth: [] }]
+      description: A warehouse Inventory Manager submits a pending opening-stock request for an enabled, empty mapping. A recently reauthenticated Super Admin must independently approve it before any posting. One approved opening entry is allowed per mapping.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningStockRequest' } } } }
+      responses:
+        '201': { description: Pending request created., content: { application/json: { schema: { $ref: '#/components/schemas/OpeningStockEntry' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/inventory/opening-stock/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Inventory]
+      security: [{ bearerAuth: [] }]
+      description: Reads a request only within its warehouse scope. Unit cost is omitted without purchase-cost read authority.
+      responses: { '200': { description: Opening-stock request., content: { application/json: { schema: { $ref: '#/components/schemas/OpeningStockEntry' } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/inventory/opening-stock/{id}/approval-decisions:
+    post:
+      tags: [Inventory]
+      security: [{ bearerAuth: [] }]
+      description: Only a recently reauthenticated Super Admin other than the requester may approve or reject. Approval posts quantity and weighted-average carrying value with ledger and audit in the same transaction.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningStockDecision' } } } }
+      responses: { '200': { description: Decision recorded., content: { application/json: { schema: { $ref: '#/components/schemas/OpeningStockEntry' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/product-warehouse-mappings:
+    get:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin can search globally. Scoped employees see only mappings in warehouses where they hold an active assignment with an INVENTORY_MANAGER or AUDITOR role. Warehouse scope is applied before count and pagination. Commercial prices and valuation are never returned.
+      parameters:
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: productId, in: query, schema: { type: string, format: uuid } }
+        - { name: lifecycleStatus, in: query, schema: { type: string, enum: [ENABLED, RESTRICTED, DISABLED] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Scoped mapping page., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMappingPage' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: SUPER_ADMIN or a currently assigned warehouse-scoped INVENTORY_MANAGER. Creates a RESTRICTED mapping; lifecycle reason is required. A global catalogue grant alone does not authorize this operation. Bearer requests do not require CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMappingCreate' } } } }
+      responses:
+        '201': { description: Restricted mapping created., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/product-warehouse-mappings/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin or an active employee with warehouse-scoped read access. Out-of-scope IDs return not found. No commercial price or valuation fields are included.
+      responses:
+        '200': { description: Mapping detail., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/product-warehouse-mappings/{id}/enable:
+    post:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: SUPER_ADMIN or a currently assigned warehouse-scoped INVENTORY_MANAGER. Only RESTRICTED mappings can be enabled, and product and warehouse must both be ACTIVE. First enablement atomically creates one exact zero-balance row; reactivation preserves it. DISABLED mappings require correction-only reopening first.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MappingLifecycleRequest' } } } }
+      responses: { '200': { description: Enabled mapping., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/product-warehouse-mappings/{id}/restrict:
+    post:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Restricts ordinary new commitments without cancelling existing commitments.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MappingLifecycleRequest' } } } }
+      responses: { '200': { description: Restricted mapping., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/product-warehouse-mappings/{id}/disable:
+    post:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Requires zero physical stock, zero protection/reservations, and no unresolved implemented operational dependency. Historical mapping and balance identities remain retained.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MappingLifecycleRequest' } } } }
+      responses: { '200': { description: Disabled mapping., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/product-warehouse-mappings/{id}/reopen-for-correction:
+    post:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Authorized correction-only reopening of DISABLED to RESTRICTED, with a mandatory reason and dependency revalidation. Does not authorize ordinary operations.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MappingLifecycleRequest' } } } }
+      responses: { '200': { description: Reopened as restricted., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/product-warehouse-mappings/{id}/thresholds:
+    put:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Optional exact decimal strings, null when unconfigured. Values are nonnegative, follow the product base-unit whole/three-decimal quantity rules, allow zero, and lowStockThreshold must not exceed reorderThreshold when both are configured. Material changes require a reason and expected version.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MappingThresholdRequest' } } } }
+      responses: { '200': { description: Updated mapping thresholds., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseMapping' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/product-warehouse-mappings/{id}/eligibility:
+    get:
+      tags: [Product-warehouse mappings]
+      security: [{ bearerAuth: [] }]
+      description: Reports configured controls, configuration eligibility, structured blockers, and deferred integration dependencies. This query always returns false for executionAvailable and eligible. Dedicated posting workflows perform their own validation.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: operation, in: query, required: true, schema: { type: string, enum: [PROCUREMENT, SALES_ORDER, INCOMING_TRANSFER, OUTGOING_TRANSFER, PHYSICAL_RECEIPT, PHYSICAL_DISPATCH, EXISTING_COMMITMENT, OUTGOING_CLEARANCE, RECONCILIATION, CORRECTION] } }
+      responses: { '200': { description: Effective eligibility detail., content: { application/json: { schema: { $ref: '#/components/schemas/ProductWarehouseEligibility' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/warehouses:
+    get:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin sees all warehouses. Other active employees see only warehouses where they hold an active warehouse role. Scope is applied before count and pagination.
+      parameters:
+        - { name: query, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: lifecycleStatus, in: query, schema: { type: string, enum: [DRAFT, ACTIVE, SUSPENDED, CLOSING, CLOSED] } }
+        - { name: type, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Warehouse page., content: { application/json: { schema: { $ref: '#/components/schemas/WarehousePage' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Creates a DRAFT warehouse and allocates its immutable WH code. Address fields may remain empty until activation. Bearer requests do not require CSRF; cookie-authenticated mutations do.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseMasterRequest' } } }
+      responses:
+        '201': { description: Draft warehouse created., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/warehouses/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin or an active employee with an active role assignment at this warehouse. Out-of-scope IDs return not found.
+      responses:
+        '200': { description: Warehouse details., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Warehouse code is excluded from the request and cannot be changed. Address changes must be marked as CORRECTION; physical relocation requires a new warehouse identity.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseUpdateRequest' } } }
+      responses:
+        '200': { description: Updated warehouse., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/warehouses/{id}/activate:
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Requires complete name, supported type and Indian address fields.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionRequest' } } } }
+      responses: { '200': { description: Activated warehouse., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/suspend:
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Suspension categories are ADMINISTRATIVE, TEMPORARY_OPERATIONAL, and SAFETY. Existing commitments remain governed by effective eligibility rules.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseSuspendRequest' } } } }
+      responses: { '200': { description: Suspended warehouse., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/resume:
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Safety restrictions must first be cleared through operational controls.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionRequest' } } } }
+      responses: { '200': { description: Resumed warehouse., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/operational-controls:
+    put:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Sets independent procurement, sales order, incoming transfer, and outgoing transfer controls, plus the safety restriction.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseControlsRequest' } } } }
+      responses: { '200': { description: Updated operational controls., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/begin-closure:
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Places an active or suspended warehouse into CLOSING.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReasonVersionRequest' } } } }
+      responses: { '200': { description: Closure started., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/cancel-closure:
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Restores the lifecycle state recorded when closure began.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReasonVersionRequest' } } } }
+      responses: { '200': { description: Closure cancelled., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/closure-eligibility:
+    get:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin only. Reports current blockers and deferred module dependencies.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Closure blockers and deferred dependencies., content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseClosureEvaluation' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/warehouses/{id}/close:
+    post:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin with recent reauthentication only. Revokes active assignments and scoped roles atomically, revokes affected sessions, and prevents closure of the last previously activated warehouse.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReasonVersionRequest' } } } }
+      responses: { '200': { description: Closed warehouse., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/primary-manager:
+    put:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Super Admin with recent reauthentication only. The selected employee must be active, unlocked, actively assigned to this warehouse, and hold an active Inventory Manager role there.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseManagerRequest' } } } }
+      responses: { '200': { description: Primary manager updated., content: { application/json: { schema: { $ref: '#/components/schemas/Warehouse' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/warehouses/{id}/eligibility:
+    get:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Warehouse-scoped reader or Super Admin. Returns effective eligibility after lifecycle, safety, and operation-specific controls.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: operation, in: query, required: true, schema: { type: string, enum: [PROCUREMENT, SALES_ORDER, INCOMING_TRANSFER, OUTGOING_TRANSFER, PHYSICAL_RECEIPT, PHYSICAL_DISPATCH, EXISTING_COMMITMENT] } }
+      responses: { '200': { description: Effective operational eligibility., content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseEligibility' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/warehouses/{id}/history:
+    get:
+      tags: [Warehouse administration]
+      security: [{ bearerAuth: [] }]
+      description: Warehouse-scoped reader or Super Admin. Returns immutable lifecycle and master-data history.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Warehouse history., content: { application/json: { schema: { type: array, items: { type: object } } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/employees/{employeeId}/global-grants:
+    parameters:
+      - { name: employeeId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Global grants]
+      security: [{ bearerAuth: [] }]
+      description: Current-session Super Admin only. Lists immutable global grant history.
+      responses: { '200': { description: Grant history. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+    post:
+      tags: [Global grants]
+      security: [{ bearerAuth: [] }]
+      description: Current-session Super Admin with reauthentication within five minutes. Self-grants are forbidden. Warehouse assignments do not imply global authority. Grants use predefined compatible roles and invalidate target sessions immediately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, reason]
+              properties:
+                role: { type: string, enum: [INVENTORY_MANAGER, PROCUREMENT_MANAGER, SALES_MANAGER, AUDITOR] }
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses: { '201': { description: Created grant. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{employeeId}/global-grants/{grantId}:
+    parameters:
+      - { name: employeeId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [Global grants]
+      security: [{ bearerAuth: [] }]
+      description: Current-session Super Admin with reauthentication within five minutes. Revocation is audited and invalidates target sessions immediately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses: { '204': { description: Grant revoked. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/suppliers:
+    get:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Supplier master read authorization follows the current global capability rules. Readers without SUPPLIER_MANAGE receive no GSTIN value. Filtering by GSTIN requires SUPPLIER_MANAGE and otherwise returns 403. Auditor reads require an explicit global Auditor grant and omit restricted contact, payment and internal note fields. Search uses supplier code/legal name. Zero-based pagination defaults to 25 and is capped at 100.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: lifecycleStatus, in: query, schema: { type: string, enum: [DRAFT, PENDING_APPROVAL, ACTIVE, SUSPENDED, ARCHIVED] } }
+        - { name: gstin, in: query, description: Requires SUPPLIER_MANAGE; denied for all other capabilities., schema: { type: string, minLength: 15, maxLength: 15 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Supplier page with advisory duplicate warnings. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Global Procurement Manager or Super Admin. Creates an incomplete DRAFT and allocates an immutable SUP- code atomically. GSTIN checks format and checksum only; it does not verify government registration or identity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                legalName: { type: [string, 'null'], maxLength: 200 }
+                tradingName: { type: [string, 'null'], maxLength: 200 }
+                supplierType: { type: [string, 'null'], enum: [MANUFACTURER, DISTRIBUTOR, WHOLESALER, SERVICE_PROVIDER, OTHER] }
+                gstRegistrationStatus: { type: [string, 'null'], enum: [UNCONFIGURED, REGISTERED, UNREGISTERED] }
+                gstin: { type: [string, 'null'], maxLength: 15 }
+                description: { type: [string, 'null'], maxLength: 2000 }
+                paymentTermType: { type: [string, 'null'], enum: [ADVANCE, IMMEDIATE, CREDIT] }
+                creditDays: { type: [integer, 'null'], minimum: 1 }
+                leadTimeDays: { type: [integer, 'null'], minimum: 0 }
+                minimumOrderValue: { type: [number, 'null'], minimum: 0, multipleOf: 0.01 }
+                internalNotes: { type: [string, 'null'], maxLength: 2000 }
+      responses: { '201': { description: Created supplier draft. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Supplier detail; restricted fields are omitted by role. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+    put:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Expected version is required. Submitted and archived records are immutable. Active/suspended legal name, registered address and GST changes require independent amendment approval.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 0 }, legalName: { type: [string, 'null'], maxLength: 200 }, tradingName: { type: [string, 'null'], maxLength: 200 }, supplierType: { type: [string, 'null'] }, gstRegistrationStatus: { type: [string, 'null'] }, gstin: { type: [string, 'null'], maxLength: 15 }, description: { type: [string, 'null'], maxLength: 2000 }, paymentTermType: { type: [string, 'null'] }, creditDays: { type: [integer, 'null'], minimum: 1 }, leadTimeDays: { type: [integer, 'null'], minimum: 0 }, minimumOrderValue: { type: [number, 'null'], minimum: 0, multipleOf: 0.01 }, internalNotes: { type: [string, 'null'], maxLength: 2000 } } } } } }
+      responses: { '200': { description: Updated supplier. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/contacts:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Adds a contact. At most one active primary contact is enforced under the supplier catalogue lock.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 200 }, designation: { type: [string, 'null'], maxLength: 120 }, email: { type: [string, 'null'], format: email }, phone: { type: [string, 'null'], maxLength: 32 }, primary: { type: boolean, default: false } } } } } }
+      responses: { '201': { description: Created contact. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/suppliers/{id}/contacts/{contactId}:
+    put:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Retires the old contact and creates a replacement so relevant history is retained.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: contactId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 200 }, designation: { type: [string, 'null'], maxLength: 120 }, email: { type: [string, 'null'], format: email }, phone: { type: [string, 'null'], maxLength: 32 }, primary: { type: boolean } } } } } }
+      responses: { '200': { description: Replacement contact ID. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/suppliers/{id}/contacts/{contactId}/deactivations:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: contactId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '204': { description: Contact deactivated and retained. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/suppliers/{id}/addresses:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Adds an India address. Registered address changes on active suppliers require an approved amendment.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [type, line1, city, state, postalCode], properties: { type: { type: string, enum: [REGISTERED, BILLING, DISPATCH] }, line1: { type: string, maxLength: 200 }, line2: { type: [string, 'null'], maxLength: 200 }, city: { type: string, maxLength: 120 }, state: { type: string, maxLength: 120 }, postalCode: { type: string, pattern: '^[0-9]{6}$' }, defaultAddress: { type: boolean, default: false } } } } } }
+      responses: { '201': { description: Created address. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/suppliers/{id}/addresses/{addressId}:
+    put:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Retires old address and creates a replacement. Active registered address changes require a sensitive amendment.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: addressId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [type, line1, city, state, postalCode], properties: { type: { type: string, enum: [REGISTERED, BILLING, DISPATCH] }, line1: { type: string, maxLength: 200 }, line2: { type: [string, 'null'], maxLength: 200 }, city: { type: string, maxLength: 120 }, state: { type: string, maxLength: 120 }, postalCode: { type: string, pattern: '^[0-9]{6}$' }, defaultAddress: { type: boolean } } } } } }
+      responses: { '200': { description: Replacement address ID. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/addresses/{addressId}/deactivations:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: addressId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '204': { description: Address deactivated and retained. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/approval-submissions:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 0 } } } } } }
+      responses: { '200': { description: Submitted exact supplier version for independent approval. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/approval-decisions:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Current-session Super Admin with recent reauthentication; maker cannot approve own submission. Approval activates only eligible suppliers.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [submittedVersion, decision, reason], properties: { submittedVersion: { type: integer, minimum: 0 }, decision: { type: string, enum: [APPROVED, RETURNED, REJECTED] }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Approval decision recorded. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/amendments:
+    get:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Global Procurement Manager or Super Admin only. Returns amendment history and decision reasons.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Immutable supplier amendment history. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Creates an immutable proposed amendment for an active or suspended supplier. Effective values remain unchanged pending independent Super Admin decision. A changed GSTIN denotes a new supplier counterparty and is rejected at approval.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, reason], properties: { expectedVersion: { type: integer, minimum: 0 }, legalName: { type: [string, 'null'], maxLength: 200 }, gstRegistrationStatus: { type: [string, 'null'], enum: [REGISTERED, UNREGISTERED] }, gstin: { type: [string, 'null'], maxLength: 15 }, registeredAddress: { type: [object, 'null'], required: [line1, city, state, postalCode], properties: { line1: { type: string, maxLength: 200 }, line2: { type: [string, 'null'], maxLength: 200 }, city: { type: string, maxLength: 120 }, state: { type: string, maxLength: 120 }, postalCode: { type: string, pattern: '^[0-9]{6}$' } } }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '201': { description: Submitted amendment. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/approval-history:
+    get:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Global Procurement Manager or Super Admin only. Approval snapshots contain restricted supplier information.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Immutable supplier approval and decision history. }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/suppliers/{id}/amendments/{amendmentId}/decisions:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Independent current-session Super Admin with recent reauthentication; maker self-approval is forbidden. A changed GSTIN is treated as a different counterparty and rejected.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: amendmentId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [decision, reason], properties: { decision: { type: string, enum: [APPROVED, REJECTED] }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Amendment decision. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/amendments/{amendmentId}/withdrawals:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Only the submitting Global Procurement Manager or Super Admin maker may withdraw a pending amendment.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: amendmentId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '204': { description: Amendment withdrawn. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/approval-withdrawals:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Only the maker of the submitted supplier version may withdraw it while pending approval.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, reason], properties: { expectedVersion: { type: integer, minimum: 0 }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Returned supplier draft. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/suspensions:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, reason], properties: { expectedVersion: { type: integer, minimum: 0 }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Supplier suspended. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/reinstatements:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, reason], properties: { expectedVersion: { type: integer, minimum: 0 }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Supplier reinstated. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/archivals:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Draft or suspended suppliers only. Pending amendments and active supplier offers block archival. Historical offers and quotations remain resolvable.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, reason], properties: { expectedVersion: { type: integer, minimum: 0 }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Supplier archived. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/suppliers/{id}/restorations:
+    post:
+      tags: [Suppliers]
+      security: [{ bearerAuth: [] }]
+      description: Restores an archived supplier to SUSPENDED, never directly to ACTIVE.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [expectedVersion, reason], properties: { expectedVersion: { type: integer, minimum: 0 }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses: { '200': { description: Supplier restored as suspended. }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      description: Requires an active employee and current session. `page` is zero-based; `size` defaults to 25 and is limited to 1 through 100.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, INACTIVE, ARCHIVED] } }
+        - { name: parentId, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Category page. }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires an explicit Bearer access token. Bearer-authenticated business APIs do not require a CSRF token; cookies alone do not authenticate this operation.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryCreate' } } } }
+      responses: { '201': { description: Created; includes Location. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories/tree:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Category hierarchy tree. }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/categories/{id}:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      responses: { '200': { description: Category details. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '404': { $ref: '#/components/responses/NotFound' } }
+    put:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. `expectedVersion` is required. Requires an explicit Bearer access token.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryUpdate' } } } }
+      responses: { '200': { description: Updated category. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories/{id}/parent:
+    put:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires a reason and expectedVersion; parentId may be null for a root. Requires an explicit Bearer access token.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryReparent' } } } }
+      responses: { '200': { description: Reparented category. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories/{id}/deactivation:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires reason and expectedVersion. Requires an explicit Bearer access token.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryLifecycle' } } } }
+      responses: { '200': { description: Deactivated category. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories/{id}/reactivation:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires reason and expectedVersion and an explicit Bearer access token.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryLifecycle' } } } }
+      responses: { '200': { description: Reactivated category. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories/{id}/archive:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires reason and expectedVersion and an explicit Bearer access token.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryLifecycle' } } } }
+      responses: { '200': { description: Archived category. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/categories/{id}/restoration:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires reason and expectedVersion and an explicit Bearer access token.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryLifecycle' } } } }
+      responses: { '200': { description: Restored to inactive category. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/units:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      description: Read-only reference list. Requires an active employee and current session.
+      responses: { '200': { description: Reference unit codes and quantity classifications. }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/units/{code}:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z]{1,3}$' } }]
+      responses: { '200': { description: Reference unit details. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/products:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      description: Requires an active employee and current session. Product master reads are available to active employees; results include only non-sensitive catalogue data.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - { name: baseUnitCode, in: query, schema: { type: string, pattern: '^[A-Za-z]{1,3}$' } }
+        - { name: status, in: query, schema: { type: string, enum: [DRAFT, ACTIVE, INACTIVE, ARCHIVED] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200':
+          description: Product page.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProductPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Creates a DRAFT product. Omit sku for database-backed automatic allocation; an explicit Bearer access token is required.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductCreate' } } } }
+      responses:
+        '201':
+          description: Draft created; includes Location.
+          headers: { Location: { schema: { type: string, format: uri-reference } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/products/{id}:
+    get:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      responses:
+        '200':
+          description: Product details.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. SKU is immutable. Requires the expected product version; archived products are read-only.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductUpdate' } } } }
+      responses:
+        '200':
+          description: Updated product.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/products/{id}/commercial:
+    get:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Global Super Admin, authorized global Inventory/Procurement/Sales Manager, or global Auditor with field-by-field price redaction. Product master list/detail projections never expose commercial fields.
+      responses:
+        '200': { description: Commercial configuration; exact decimals are strings., content: { application/json: { schema: { $ref: '#/components/schemas/ProductCommercial' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/products/{id}/commercial/purchase-reference-cost:
+    put:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Global Super Admin or Global Procurement Manager. Value may be null to clear or zero with a required reason. This reference is not actual procurement cost or inventory value; no selling-price field is returned to Procurement Manager.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PriceChange' } } } }
+      responses: { '200': { description: Updated configuration., content: { application/json: { schema: { $ref: '#/components/schemas/ProductCommercial' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{id}/commercial/standard-selling-price:
+    put:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Global Super Admin, Global Inventory Manager, or Global Sales Manager. Value must be positive. This reference is not transaction revenue; no purchase cost is returned to Inventory or Sales Manager.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PriceChange' } } } }
+      responses: { '200': { description: Updated configuration., content: { application/json: { schema: { $ref: '#/components/schemas/ProductCommercial' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{id}/commercial/price-history:
+    get:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Authorized global roles receive only price history types they may view; global Auditor may read approved commercial history.
+      responses: { '200': { description: Immutable price changes., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PriceHistory' } } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/products/{id}/barcode:
+    put:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Global Super Admin or Global Inventory Manager. GTIN checksum validation does not verify GS1 ownership. Internal identifiers are case-preserving and exact-match.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BarcodeChange' } } } }
+      responses: { '200': { description: Updated barcode configuration., content: { application/json: { schema: { $ref: '#/components/schemas/ProductCommercial' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+    delete:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionReason' } } } }
+      responses: { '200': { description: Removed primary barcode., content: { application/json: { schema: { $ref: '#/components/schemas/ProductCommercial' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/barcode-lookup:
+    get:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: type, in: query, required: true, schema: { type: string, enum: [GTIN, INTERNAL] } }, { name: value, in: query, required: true, schema: { type: string } }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: GTIN lookup validates the supplied representation and resolves its canonical 14-digit identity. INTERNAL lookup is literal and case-sensitive. Type is required to disambiguate namespaces. Authorized global catalogue/commercial readers may use this lookup. Response contains no commercial price fields.
+      responses: { '200': { description: Matching product identity and lifecycle., content: { application/json: { schema: { $ref: '#/components/schemas/BarcodeLookup' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/products/{id}/conversions:
+    get:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Global Inventory Manager or global Auditor; includes enabled and disabled definitions and contains no price fields.
+      responses: { '200': { description: Product-specific direct conversions., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ProductConversion' } } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+    post:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConversionCreate' } } } }
+      responses: { '201': { description: Created conversion., content: { application/json: { schema: { $ref: '#/components/schemas/ProductConversion' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{id}/conversions/{conversionId}:
+    put:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ConversionId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Revises a factor as a new history version. Alternative unit identity is immutable; use disable and a different alternative unit to replace it.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConversionRevision' } } } }
+      responses: { '200': { description: Revised conversion., content: { application/json: { schema: { $ref: '#/components/schemas/ProductConversion' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{id}/conversions/{conversionId}/enabled:
+    patch:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ConversionId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConversionEnabled' } } } }
+      responses: { '200': { description: Updated enabled state., content: { application/json: { schema: { $ref: '#/components/schemas/ProductConversion' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{id}/tax-classification:
+    put:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Super Admin only. UNCONFIGURED has null rate and HSN; it is not zero tax. No tax rate is inferred from HSN.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TaxClassificationChange' } } } }
+      responses: { '200': { description: Updated tax classification., content: { application/json: { schema: { $ref: '#/components/schemas/ProductCommercial' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{id}/configuration-history:
+    get:
+      tags: [Product commercial configuration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }, { $ref: '#/components/parameters/ApiVersion' }]
+      description: Global Inventory Manager or global Auditor. Contains catalogue configuration history; global Auditor access is read-only.
+      responses: { '200': { description: Immutable configuration changes., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ConfigurationHistory' } } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/products/{id}/activation:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. DRAFT and INACTIVE products can be activated after category ancestry and base unit validation. Requires expectedVersion.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductVersion' } } } }
+      responses:
+        '200':
+          description: Active product.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/products/{id}/deactivation:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Requires reason and expectedVersion.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductLifecycle' } } } }
+      responses:
+        '200':
+          description: Inactive product.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/products/{id}/archive:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. INACTIVE products and unused DRAFT products may be archived. Requires reason and expectedVersion.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductLifecycle' } } } }
+      responses:
+        '200':
+          description: Archived product.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/products/{id}/restoration:
+    post:
+      tags: [Catalogue]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      description: Current-session Super Admin or active Global Inventory Manager grant. Restores an archived product to INACTIVE without activating it. Requires reason and expectedVersion.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductLifecycle' } } } }
+      responses:
+        '200':
+          description: Inactive restored product.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/auth/csrf:
+    get:
+      tags: [Authentication]
+      summary: Acquire the CSRF token and cookie
+      responses:
+        '200':
+          description: Token for the X-XSRF-TOKEN request header; the matching cookie is set by the server.
+          headers:
+            Cache-Control: { schema: { type: string }, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CsrfToken' }
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate and create a session
+      description: Public with CSRF. Access token is returned in JSON; refresh token is set only in an HttpOnly cookie.
+      parameters: [{ $ref: '#/components/parameters/ApiVersion' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } }
+      responses:
+        '200':
+          description: Authenticated
+          headers:
+            Cache-Control: { schema: { type: string }, example: no-store }
+            Set-Cookie: { schema: { type: string }, description: Secure HttpOnly refresh cookie; never read by JavaScript. }
+          content: { application/json: { schema: { $ref: '#/components/schemas/AccessToken' } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/SessionLimitReached' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate the refresh token
+      description: Public with CSRF. The refresh cookie is rotated; replay revokes the session family.
+      parameters: [{ $ref: '#/components/parameters/ApiVersion' }]
+      responses:
+        '200':
+          description: Rotated
+          headers:
+            Cache-Control: { schema: { type: string }, example: no-store }
+            Set-Cookie: { schema: { type: string }, description: Replacement HttpOnly refresh cookie. }
+          content: { application/json: { schema: { $ref: '#/components/schemas/AccessToken' } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/auth/logout:
+    post:
+      tags: [Sessions]
+      security: [{ bearerAuth: [] }]
+      description: Revokes the current session and clears the refresh cookie. Requires CSRF.
+      responses: { '204': { description: Logged out }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/auth/logout-all:
+    post:
+      tags: [Sessions]
+      security: [{ bearerAuth: [] }]
+      description: Revokes every caller session and clears the refresh cookie. Requires CSRF.
+      responses: { '204': { description: Logged out from all sessions }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/auth/sessions:
+    get:
+      tags: [Sessions]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: "Active sessions owned by the caller, with current-session marker; sensitive response is no-store."
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+  /api/auth/sessions/{sessionId}:
+    delete:
+      tags: [Sessions]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      description: Revokes an owned session. A foreign, absent or already revoked session is a no-op. Requires CSRF.
+      responses: { '204': { description: Revocation accepted }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/auth/reauthenticate:
+    post:
+      tags: [Authentication]
+      security: [{ bearerAuth: [] }]
+      description: Verifies the current password and records recent authentication only on this live session. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordProof' } } } }
+      responses: { '204': { description: Reauthenticated }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '429': { $ref: '#/components/responses/RateLimited' } }
+  /api/auth/activation/requests:
+    post:
+      tags: [Account lifecycle]
+      description: Public with CSRF. Returns an account-independent response; delivery is asynchronous after commit.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EmailRequest' } } } }
+      responses: { '202': { description: Accepted; response body is empty. }, '400': { $ref: '#/components/responses/BadRequest' }, '429': { $ref: '#/components/responses/RateLimited' } }
+  /api/auth/activation:
+    post:
+      tags: [Account lifecycle]
+      description: Public with CSRF; successful activation does not create a login session.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPasswordRequest' } } } }
+      responses: { '204': { description: Activated }, '400': { $ref: '#/components/responses/BadRequest' }, '429': { $ref: '#/components/responses/RateLimited' } }
+  /api/auth/password-reset/requests:
+    post:
+      tags: [Account lifecycle]
+      description: Public with CSRF; same generic 202 response for known and unknown email addresses.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EmailRequest' } } } }
+      responses: { '202': { description: Accepted; response body is empty. }, '400': { $ref: '#/components/responses/BadRequest' }, '429': { $ref: '#/components/responses/RateLimited' } }
+  /api/auth/forgot-password:
+    post:
+      tags: [Account lifecycle]
+      deprecated: true
+      description: Compatibility alias for password-reset/requests.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EmailRequest' } } } }
+      responses: { '202': { description: Accepted; response body is empty. } }
+  /api/auth/password-reset:
+    post:
+      tags: [Account lifecycle]
+      description: Public with CSRF. Password change revokes every existing session.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPasswordRequest' } } } }
+      responses: { '204': { description: Reset; sign in again. }, '400': { $ref: '#/components/responses/BadRequest' }, '429': { $ref: '#/components/responses/RateLimited' } }
+  /api/auth/password-change:
+    post:
+      tags: [Account lifecycle]
+      security: [{ bearerAuth: [] }]
+      description: Authenticated password change; revokes all sessions including the caller. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChange' } } } }
+      responses: { '204': { description: Changed; sign in again. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/auth/email-change:
+    post:
+      tags: [Account lifecycle]
+      description: Public with CSRF; consumes a single-use verification token.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string, writeOnly: true } }, additionalProperties: false } } } }
+      responses: { '204': { description: Email verified; target sessions are revoked. }, '400': { $ref: '#/components/responses/BadRequest' }, '429': { $ref: '#/components/responses/RateLimited' } }
+  /api/employees/me:
+    get:
+      tags: [Current employee]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Caller identity, current role/warehouse scope, and effective global capability snapshot; no-store. Capabilities are derived from active compatible grants (or inherent Super Admin authority), refresh with this endpoint, and never replace authorization checks on protected operations., content: { application/json: { schema: { $ref: '#/components/schemas/CurrentEmployee' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' } }
+  /api/employees:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      description: Organization-wide Super Admin only. Creates a pending employee; activation can be requested separately. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateEmployee' } } } }
+      responses: { '201': { description: Created; includes Location and safe employee details. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+    get:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      description: Organization-wide Super Admin only. `page` is zero-based; `size` defaults to 25 and is limited to 1 through 100.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 254 } }
+        - { name: lifecycle, in: query, schema: { type: string, enum: [PENDING_ACTIVATION, ACTIVE, DEACTIVATED] } }
+        - { name: role, in: query, schema: { type: string, enum: [SUPER_ADMIN, INVENTORY_MANAGER, PROCUREMENT_MANAGER, WAREHOUSE_STAFF, SALES_MANAGER, AUDITOR] } }
+        - { name: warehouse, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Page of safe employee details., content: { application/json: { schema: { $ref: '#/components/schemas/EmployeePage' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/employees/{id}:
+    get:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      responses: { '200': { description: Safe employee details., content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/employees/{id}/profile:
+    put:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only. Identity and access fields cannot be changed here. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Profile' } } } }
+      responses: { '200': { description: Updated safe employee details., content: { application/json: { schema: { $ref: '#/components/schemas/Employee' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/employees/{id}/deactivation:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only; revokes the target's sessions atomically. Requires CSRF.
+      responses: { '204': { description: Deactivated }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/reactivation:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only; prior sessions and assignments remain revoked. Requires CSRF.
+      responses: { '204': { description: Reactivated }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/account-lock:
+    put:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [locked], properties: { locked: { type: boolean } }, additionalProperties: false } } } }
+      responses: { '204': { description: Lock state changed }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/activation-requests:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only; eligible pending employees only. Requires CSRF.
+      responses: { '202': { description: Accepted }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/session-revocations:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only; revokes all target sessions. Requires CSRF.
+      responses: { '204': { description: Revoked }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/employees/{id}/email-change-requests:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Organization-wide Super Admin only; requires current-password proof and reauthentication within five minutes. Self-change is forbidden. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [proposedEmail, currentPassword], properties: { proposedEmail: { type: string, format: email, maxLength: 254 }, currentPassword: { type: string, writeOnly: true, maxLength: 256 } }, additionalProperties: false } } } }
+      responses: { '202': { description: Verification request accepted; candidate address receives a link after commit. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/employees/{id}/warehouse-assignments:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [warehouseId], properties: { warehouseId: { type: string, format: uuid } }, additionalProperties: false } } } }
+      responses: { '201': { description: Assignment created; returns assignment UUID. }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/role-assignments:
+    post:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      description: Super Admin only. Global Super Admin role requires null warehouse; operational role requires an active employee warehouse assignment. Requires CSRF.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [role], properties: { role: { type: string, enum: [SUPER_ADMIN, INVENTORY_MANAGER, PROCUREMENT_MANAGER, WAREHOUSE_STAFF, SALES_MANAGER, AUDITOR] }, warehouseId: { type: [string, 'null'], format: uuid } }, additionalProperties: false } } } }
+      responses: { '201': { description: Assignment created; returns assignment UUID. }, '400': { $ref: '#/components/responses/BadRequest' }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/warehouse-assignments/{assignment}:
+    delete:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }, { name: assignment, in: path, required: true, schema: { type: string, format: uuid } }]
+      description: Super Admin only; preserves assignment history and revokes roles scoped to the warehouse assignment. Requires CSRF.
+      responses: { '204': { description: Revoked }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/employees/{id}/role-assignments/{assignment}:
+    delete:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }, { name: assignment, in: path, required: true, schema: { type: string, format: uuid } }]
+      description: Super Admin only. Requires CSRF.
+      responses: { '204': { description: Revoked }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/employees/{id}/assignment-history:
+    get:
+      tags: [Employee administration]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/EmployeeId' }]
+      responses: { '200': { description: Role and warehouse grant/revocation history., content: { application/json: { schema: { type: array, items: { type: object } } } } }, '401': { $ref: '#/components/responses/AuthenticationFailure' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/supplier-offers:
+    get:
+      tags: [Supplier offers and quotations]
+      summary: Search supplier offers
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: query, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: supplierId, in: query, schema: { type: string, format: uuid } }
+        - { name: productId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, INACTIVE] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200': { description: Authorized page of commercial offers., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOfferPage' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Supplier offers and quotations]
+      summary: Create an inactive supplier offer
+      security: [{ bearerAuth: [] }]
+      description: Requires current-session Super Admin or explicit global Procurement Manager supplier-management capability. Warehouse assignment alone is insufficient. Creation never activates the offer.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOfferCreate' } } } }
+      responses:
+        '201': { description: Inactive offer created., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOffer' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/supplier-offers/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Supplier offers and quotations]
+      summary: Get authorized offer detail
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Supplier and product offer terms., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOffer' } } } }
+        '401': { $ref: '#/components/responses/AuthenticationFailure' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Supplier offers and quotations]
+      summary: Replace editable offer attributes
+      security: [{ bearerAuth: [] }]
+      description: Purchase unit selection explicitly rebinds to the current product conversion revision. Existing quotation snapshots remain unchanged; a matching quotation is required for procurement eligibility.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOfferUpdate' } } } }
+      responses:
+        '200': { description: Updated offer., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOffer' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/supplier-offers/{id}/activate:
+    post:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionedReason' } } } }
+      responses: { '200': { description: Offer activated after lifecycle, category, unit, conversion and quantity validation., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOffer' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/supplier-offers/{id}/deactivate:
+    post:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionedReason' } } } }
+      responses: { '200': { description: Offer deactivated and any preferred selection invalidated., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierOffer' } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/supplier-offers/{id}/quotation:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Current quotation, including expiry state., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierQuotation' } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+    put:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SupplierQuotationInput' } } } }
+      responses: { '200': { description: New immutable quotation version effective on commit., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierQuotation' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/supplier-offers/{id}/quotation/withdraw:
+    post:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionedReason' } } } }
+      responses: { '200': { description: Current quotation withdrawn without historical fallback., content: { application/json: { schema: { $ref: '#/components/schemas/SupplierQuotation' } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/supplier-offers/{id}/quotation-history:
+    get:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Immutable quotation versions, newest first., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SupplierQuotation' } } } } }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/products/{productId}/preferred-offer:
+    parameters: [{ name: productId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Persisted selection and current effective eligibility are reported separately., content: { application/json: { schema: { $ref: '#/components/schemas/PreferredSupplierOffer' } } } }, '403': { $ref: '#/components/responses/Forbidden' } }
+    put:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PreferredOfferInput' } } } }
+      responses: { '200': { description: Explicit preferred offer selected., content: { application/json: { schema: { $ref: '#/components/schemas/PreferredSupplierOffer' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/products/{productId}/preferred-offer/remove:
+    post:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: productId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VersionedReason' } } } }
+      responses: { '200': { description: Persisted preference is explicitly removed., content: { application/json: { schema: { $ref: '#/components/schemas/PreferredSupplierOffer' } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/supplier-offers/{id}/purchase-quantity:
+    post:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseQuantityInput' } } } }
+      responses: { '200': { description: Exact recommended purchase quantity. No procurement commitment is created., content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseRecommendation' } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/supplier-offers/{id}/eligibility:
+    post:
+      tags: [Supplier offers and quotations]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseQuantityInput' } } } }
+      responses: { '200': { description: Read-only preliminary purchasing eligibility and blocker codes., content: { application/json: { schema: { $ref: '#/components/schemas/OfferEligibility' } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/dashboard:
+    get:
+      tags: [Dashboard and alerts]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: warehouseId, in: query, required: false, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Database-backed inventory, order, approval and activity summaries. Financial totals are capability restricted., content: { application/json: { schema: { type: object } } } }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/alerts:
+    get:
+      tags: [Dashboard and alerts]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: warehouseId, in: query, schema: { type: string, format: uuid } }, { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }, { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }]
+      responses: { '200': { description: In-app low-stock, out-of-stock, approval, overdue-purchase-order and transfer alerts., content: { application/json: { schema: { type: object } } } }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/reports/{name}:
+    get:
+      tags: [Reports and audit]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, enum: [inventory-stock, inventory-valuation, low-stock, stock-movements, purchases, sales, warehouse-transfers, stock-adjustments] } }
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: productId, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses: { '200': { description: Filtered paginated report rows., content: { application/json: { schema: { type: object } } } }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/reports/{name}/export:
+    get:
+      tags: [Reports and audit]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, enum: [inventory-stock, inventory-valuation, low-stock, stock-movements, purchases, sales, warehouse-transfers, stock-adjustments] } }
+        - { name: format, in: query, required: true, schema: { type: string, enum: [pdf, xlsx] } }
+        - { name: warehouseId, in: query, schema: { type: string, format: uuid } }
+        - { name: productId, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: status, in: query, schema: { type: string } }
+      responses: { '200': { description: Bounded PDF or Excel workbook download. }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/audit:
+    get:
+      tags: [Reports and audit]
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: action, in: query, schema: { type: string } }, { name: resourceType, in: query, schema: { type: string } }, { name: actorId, in: query, schema: { type: string, format: uuid } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }, { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }, { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }]
+      responses: { '200': { description: Searchable business and security audit history; global administrator only., content: { application/json: { schema: { type: object } } } }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/settings/organization:
+    get:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Organization name and time zone settings., content: { application/json: { schema: { type: object } } } }, '403': { $ref: '#/components/responses/Forbidden' } }
+    put:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organizationName, timeZone, expectedVersion]
+              properties:
+                organizationName: { type: string, maxLength: 160 }
+                timeZone: { type: string, maxLength: 64 }
+                expectedVersion: { type: integer, minimum: 0 }
+                reason: { type: string, maxLength: 1000 }
+      responses: { '200': { description: Organization settings updated., content: { application/json: { schema: { type: object } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '403': { $ref: '#/components/responses/Forbidden' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /api/settings/preferences/me:
+    get:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: Current employee's display preferences., content: { application/json: { schema: { type: object } } } } }
+    put:
+      tags: [Settings]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [colorScheme, localeCode, expectedVersion]
+              properties:
+                colorScheme: { type: string, enum: [SYSTEM, LIGHT, DARK] }
+                localeCode: { type: string, enum: [en-IN, en-US] }
+                expectedVersion: { type: integer, minimum: 0 }
+      responses: { '200': { description: Profile preferences updated., content: { application/json: { schema: { type: object } } } }, '400': { $ref: '#/components/responses/BadRequest' }, '409': { $ref: '#/components/responses/Conflict' } }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ApiVersion:
+      name: API-Version
+      in: header
+      required: false
+      description: Defaults to 1.0; no other version is enabled.
+      schema: { type: string, enum: ['1.0'], default: '1.0' }
+    EmployeeId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CategoryId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProductId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ConversionId:
+      name: conversionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    PurchaseOrderCreate:
+      type: object
+      required: [supplierId, warehouseId, expectedDeliveryDate, idempotencyKey, reason, lines]
+      properties:
+        supplierId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        expectedDeliveryDate: { type: string, format: date }
+        idempotencyKey: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [supplierOfferId, quantity, discountPercent]
+            properties:
+              supplierOfferId: { type: string, format: uuid }
+              quantity: { type: string, pattern: '^[0-9]+(\\.[0-9]{1,6})?$' }
+              discountPercent: { type: string, pattern: '^[0-9]+(\\.[0-9]{1,4})?$' }
+    PurchaseOrderDecision:
+      type: object
+      required: [outcome, expectedVersion, reason]
+      properties:
+        outcome: { type: string, enum: [APPROVED, REJECTED] }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    GoodsReceiptCreate:
+      type: object
+      required: [purchaseOrderId, expectedOrderVersion, idempotencyKey, reason, lines]
+      properties:
+        purchaseOrderId: { type: string, format: uuid }
+        expectedOrderVersion: { type: integer, minimum: 0 }
+        idempotencyKey: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [purchaseOrderLineId, deliveredQuantity, acceptedQuantity, damagedQuantity, rejectedQuantity]
+            properties:
+              purchaseOrderLineId: { type: string, format: uuid }
+              deliveredQuantity: { type: string, pattern: '^[0-9]+(\\.[0-9]{1,6})?$' }
+              acceptedQuantity: { type: string, pattern: '^[0-9]+(\\.[0-9]{1,6})?$' }
+              damagedQuantity: { type: string, pattern: '^[0-9]+(\\.[0-9]{1,6})?$' }
+              rejectedQuantity: { type: string, pattern: '^[0-9]+(\\.[0-9]{1,6})?$' }
+    WarehouseMasterRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        type: { type: string, enum: [DISTRIBUTION_CENTER, FULFILMENT_CENTER, CROSS_DOCK, COLD_STORAGE, BULK_STORAGE, RETAIL_BACKROOM, OTHER] }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        addressLine1: { type: [string, 'null'], maxLength: 200 }
+        addressLine2: { type: [string, 'null'], maxLength: 200 }
+        city: { type: [string, 'null'], maxLength: 100 }
+        state: { type: [string, 'null'], maxLength: 100 }
+        postalCode: { type: [string, 'null'], pattern: '^[1-9][0-9]{5}$' }
+        timeZone: { type: [string, 'null'], maxLength: 64 }
+        contactName: { type: [string, 'null'], maxLength: 150 }
+        contactEmail: { type: [string, 'null'], format: email, maxLength: 254 }
+        contactPhone: { type: [string, 'null'], maxLength: 32 }
+        operatingHours: { type: [object, 'null'] }
+    WarehouseUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type, expectedVersion, reason]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        type: { type: string, enum: [DISTRIBUTION_CENTER, FULFILMENT_CENTER, CROSS_DOCK, COLD_STORAGE, BULK_STORAGE, RETAIL_BACKROOM, OTHER] }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        addressLine1: { type: [string, 'null'], maxLength: 200 }
+        addressLine2: { type: [string, 'null'], maxLength: 200 }
+        city: { type: [string, 'null'], maxLength: 100 }
+        state: { type: [string, 'null'], maxLength: 100 }
+        postalCode: { type: [string, 'null'], pattern: '^[1-9][0-9]{5}$' }
+        timeZone: { type: [string, 'null'], maxLength: 64 }
+        contactName: { type: [string, 'null'], maxLength: 150 }
+        contactEmail: { type: [string, 'null'], format: email, maxLength: 254 }
+        contactPhone: { type: [string, 'null'], maxLength: 32 }
+        operatingHours: { type: [object, 'null'] }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        addressChangeType: { type: string, enum: [CORRECTION] }
+    VersionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties: { expectedVersion: { type: integer, minimum: 0 } }
+    ReasonVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, reason]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    WarehouseSuspendRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, category, reason]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        category: { type: string, enum: [ADMINISTRATIVE, TEMPORARY_OPERATIONAL, SAFETY] }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    WarehouseControlsRequest:
+      type: object
+      additionalProperties: false
+      required: [allowNewProcurement, allowNewSalesOrders, allowIncomingTransfers, allowOutgoingTransfers, safetyRestriction, expectedVersion, reason]
+      properties:
+        allowNewProcurement: { type: boolean }
+        allowNewSalesOrders: { type: boolean }
+        allowIncomingTransfers: { type: boolean }
+        allowOutgoingTransfers: { type: boolean }
+        safetyRestriction: { type: boolean }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    WarehouseManagerRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, reason]
+      properties:
+        employeeId: { type: [string, 'null'], format: uuid }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    Warehouse:
+      type: object
+      required: [id, warehouseCode, name, type, lifecycleStatus, everActivated, allowNewProcurement, allowNewSalesOrders, allowIncomingTransfers, allowOutgoingTransfers, version, advisoryWarnings]
+      properties:
+        id: { type: string, format: uuid }
+        warehouseCode: { type: string, maxLength: 50, readOnly: true }
+        name: { type: string }
+        type: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        addressLine1: { type: [string, 'null'] }
+        addressLine2: { type: [string, 'null'] }
+        city: { type: [string, 'null'] }
+        state: { type: [string, 'null'] }
+        postalCode: { type: [string, 'null'] }
+        countryCode: { type: [string, 'null'], enum: [IN, null] }
+        timeZone: { type: [string, 'null'] }
+        contactName: { type: [string, 'null'] }
+        contactEmail: { type: [string, 'null'] }
+        contactPhone: { type: [string, 'null'] }
+        operatingHours: { type: [string, 'null'], description: JSON text as serialized by the API. }
+        lifecycleStatus: { type: string, enum: [DRAFT, ACTIVE, SUSPENDED, CLOSING, CLOSED] }
+        everActivated: { type: boolean }
+        safetyRestriction: { type: [string, 'null'], enum: [ADMINISTRATIVE, TEMPORARY_OPERATIONAL, SAFETY, null] }
+        allowNewProcurement: { type: boolean }
+        allowNewSalesOrders: { type: boolean }
+        allowIncomingTransfers: { type: boolean }
+        allowOutgoingTransfers: { type: boolean }
+        primaryManagerEmployeeId: { type: [string, 'null'], format: uuid }
+        version: { type: integer, minimum: 0 }
+        advisoryWarnings: { type: array, items: { type: string, enum: [DUPLICATE_NAME, DUPLICATE_ADDRESS] } }
+    WarehousePage:
+      type: object
+      required: [content, page, size, totalElements]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/Warehouse' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+    WarehouseClosureEvaluation:
+      type: object
+      required: [warehouseId, lifecycleStatus, blockers, deferredDependencies]
+      properties:
+        warehouseId: { type: string, format: uuid }
+        lifecycleStatus: { type: string }
+        blockers: { type: array, items: { type: string } }
+        deferredDependencies: { type: array, items: { type: string } }
+    WarehouseEligibility:
+      type: object
+      required: [warehouseId, operation, eligible, blockers]
+      properties:
+        warehouseId: { type: string, format: uuid }
+        operation: { type: string }
+        eligible: { type: boolean }
+        blockers: { type: array, items: { type: string } }
+    ProductWarehouseMappingCreate:
+      type: object
+      additionalProperties: false
+      required: [productId, warehouseId, reason]
+      properties:
+        productId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    MappingLifecycleRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, reason]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    MappingThresholdRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, reason]
+      properties:
+        lowStockThreshold: { type: [string, 'null'], pattern: '^(0|[1-9][0-9]*)([.][0-9]+)?$', description: Exact nonnegative DECIMAL(19,6) string or null; unit precision is also enforced. }
+        reorderThreshold: { type: [string, 'null'], pattern: '^(0|[1-9][0-9]*)([.][0-9]+)?$', description: Exact nonnegative DECIMAL(19,6) string or null; unit precision is also enforced. }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    ProductWarehouseMapping:
+      type: object
+      required: [id, productId, warehouseId, lifecycleStatus, lifecycleReason, lowStockThreshold, reorderThreshold, onHandQuantity, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        lifecycleStatus: { type: string, enum: [ENABLED, RESTRICTED, DISABLED] }
+        lifecycleReason: { type: string, maxLength: 1000 }
+        lowStockThreshold: { type: [string, 'null'], pattern: '^[0-9]+([.][0-9]{6})?$' }
+        reorderThreshold: { type: [string, 'null'], pattern: '^[0-9]+([.][0-9]{6})?$' }
+        onHandQuantity: { type: [string, 'null'], pattern: '^[0-9]+([.][0-9]{6})?$', description: Null until first enablement; no opening quantity is fabricated. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    ProductWarehouseMappingPage:
+      type: object
+      required: [content, page, size, totalElements]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/ProductWarehouseMapping' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+    InventoryBalance:
+      type: object
+      required: [mappingId, productId, warehouseId, productName, productSku, baseUnitCode, mappingStatus, sellableQuantity, damagedQuantity, quarantinedQuantity, physicalQuantity, availableQuantity, availabilityBasis, valuationStatus, balanceVersion]
+      properties:
+        mappingId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        productName: { type: string }
+        productSku: { type: string }
+        baseUnitCode: { type: string }
+        mappingStatus: { type: string, enum: [ENABLED, RESTRICTED, DISABLED] }
+        sellableQuantity: { type: number, minimum: 0 }
+        damagedQuantity: { type: number, minimum: 0 }
+        quarantinedQuantity: { type: number, minimum: 0 }
+        physicalQuantity: { type: number, minimum: 0 }
+        availableQuantity: { type: number, description: Sellable quantity less remaining active sales-order and warehouse-transfer reservations; damaged and quarantined quantities are excluded. }
+        availabilityBasis: { type: string, enum: [SELLABLE_MINUS_ACTIVE_RESERVATIONS] }
+        valuationStatus: { type: string, enum: [UNVALUED, VALUED] }
+        carryingValue: { type: number, description: Omitted without purchase-cost read authorization. }
+        balanceVersion: { type: integer, format: int64, minimum: 0, description: Current inventory-balance version for conditional adjustment and opening-stock writes. }
+    InventoryBalancePage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/InventoryBalance' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+    InventoryMovement:
+      type: object
+      required: [id, mappingId, productId, warehouseId, productName, productSku, baseUnitCode, sequenceNumber, movementType, occurredAt, sellableDelta, damagedDelta, quarantinedDelta, sellableAfter, damagedAfter, quarantinedAfter, valuationStatus, reason]
+      properties:
+        id: { type: string, format: uuid }
+        mappingId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        productName: { type: string }
+        productSku: { type: string }
+        baseUnitCode: { type: string }
+        sequenceNumber: { type: integer, format: int64 }
+        movementType: { type: string, enum: [OPENING_STOCK, RECEIPT, ISSUE, BUCKET_TRANSFER, ADJUSTMENT, REVERSAL] }
+        occurredAt: { type: string, format: date-time }
+        sellableDelta: { type: number }
+        damagedDelta: { type: number }
+        quarantinedDelta: { type: number }
+        sellableAfter: { type: number }
+        damagedAfter: { type: number }
+        quarantinedAfter: { type: number }
+        valuationStatus: { type: string, enum: [UNVALUED, VALUED] }
+        carryingValueDelta: { type: number, description: Omitted without purchase-cost read authorization. }
+        reason: { type: string }
+    InventoryMovementPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/InventoryMovement' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+    OpeningStockRequest:
+      type: object
+      additionalProperties: false
+      required: [mappingId, warehouseId, quantity, unitCost, expectedBalanceVersion, idempotencyKey, reason]
+      properties:
+        mappingId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        quantity: { type: string, pattern: '^(0|[1-9][0-9]*)([.][0-9]{1,6})?$', description: Positive base-unit quantity. }
+        unitCost: { type: string, pattern: '^(0|[1-9][0-9]*)([.][0-9]{1,6})?$', description: Nonnegative cost in the application's single configured currency. }
+        expectedBalanceVersion: { type: integer, minimum: 0 }
+        idempotencyKey: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    OpeningStockDecision:
+      type: object
+      additionalProperties: false
+      required: [outcome, expectedVersion, reason]
+      properties:
+        outcome: { type: string, enum: [APPROVED, REJECTED] }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    OpeningStockEntry:
+      type: object
+      required: [id, mappingId, warehouseId, status, quantity, expectedBalanceVersion, idempotencyKey, makerId, reason, createdAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        mappingId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        quantity: { type: string }
+        unitCost: { type: string, description: Omitted without purchase-cost read authorization. }
+        expectedBalanceVersion: { type: integer }
+        idempotencyKey: { type: string, format: uuid }
+        stockMovementId: { type: [string, 'null'], format: uuid }
+        makerId: { type: string, format: uuid }
+        reviewerId: { type: [string, 'null'], format: uuid }
+        reason: { type: string }
+        decisionReason: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+    OpeningStockPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/OpeningStockEntry' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+    ProductWarehouseEligibility:
+      type: object
+      required: [mappingId, operation, operationClass, mappingLifecycle, warehouseLifecycle, configuredControls, configurationEligible, executionAvailable, eligible, blockers, deferredDependencies]
+      properties:
+        mappingId: { type: string, format: uuid }
+        operation: { type: string }
+        operationClass: { type: string, enum: [NEW_COMMITMENT, PHYSICAL_MOVEMENT, EXISTING_COMMITMENT_COMPLETION, OUTGOING_CLEARANCE, RECONCILIATION, CORRECTION] }
+        mappingLifecycle: { type: string, enum: [ENABLED, RESTRICTED, DISABLED] }
+        warehouseLifecycle: { type: string, enum: [DRAFT, ACTIVE, SUSPENDED, CLOSING, CLOSED] }
+        suspensionCategory: { type: [string, 'null'], enum: [ADMINISTRATIVE, TEMPORARY_OPERATIONAL, SAFETY, null] }
+        configuredControls:
+          type: object
+          required: [allowNewProcurement, allowNewSalesOrders, allowIncomingTransfers, allowOutgoingTransfers]
+          properties:
+            allowNewProcurement: { type: boolean }
+            allowNewSalesOrders: { type: boolean }
+            allowIncomingTransfers: { type: boolean }
+            allowOutgoingTransfers: { type: boolean }
+        configurationEligible: { type: boolean, description: Product, warehouse, mapping, and configured control checks only. }
+        executionAvailable: { type: boolean, const: false, description: This configuration query does not authorize execution. }
+        eligible: { type: boolean, const: false, description: Always false independently of configurationEligible. }
+        blockers:
+          type: array
+          items:
+            type: object
+            required: [code, subject, detail]
+            properties:
+              code: { type: string }
+              subject: { type: [string, 'null'] }
+              detail: { type: string }
+        deferredDependencies: { type: array, items: { type: string } }
+    CategoryCreate:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{1,50}$' }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        parentId: { type: [string, 'null'], format: uuid }
+    CategoryUpdate:
+      type: object
+      required: [name, expectedVersion]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        expectedVersion: { type: integer, minimum: 0 }
+    CategoryReparent:
+      type: object
+      required: [reason, expectedVersion]
+      properties:
+        parentId: { type: [string, 'null'], format: uuid }
+        reason: { type: string, minLength: 1 }
+        expectedVersion: { type: integer, minimum: 0 }
+    CategoryLifecycle:
+      type: object
+      required: [reason, expectedVersion]
+      properties:
+        reason: { type: string, minLength: 1 }
+        expectedVersion: { type: integer, minimum: 0 }
+    ProductCreate:
+      type: object
+      required: [name]
+      properties:
+        sku: { type: [string, 'null'], maxLength: 100, description: Omit for automatic allocation. Raw input is trimmed; the canonical immutable SKU must be 1-50 ASCII uppercase letters, digits, hyphens or underscores. }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        categoryId: { type: [string, 'null'], format: uuid }
+        baseUnitCode: { type: [string, 'null'], maxLength: 10 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        brand: { type: [string, 'null'], maxLength: 120 }
+        manufacturer: { type: [string, 'null'], maxLength: 120 }
+        modelNumber: { type: [string, 'null'], maxLength: 120 }
+    ProductUpdate:
+      type: object
+      required: [name, expectedVersion]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        categoryId: { type: [string, 'null'], format: uuid }
+        baseUnitCode: { type: [string, 'null'], maxLength: 10 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        brand: { type: [string, 'null'], maxLength: 120 }
+        manufacturer: { type: [string, 'null'], maxLength: 120 }
+        modelNumber: { type: [string, 'null'], maxLength: 120 }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: [string, 'null'], maxLength: 2000 }
+    Product:
+      type: object
+      required: [id, sku, name, categoryId, baseUnitCode, description, brand, manufacturer, modelNumber, status, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Z0-9_-]+$' }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        categoryId: { type: [string, 'null'], format: uuid }
+        baseUnitCode: { type: [string, 'null'], maxLength: 3 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        brand: { type: [string, 'null'], maxLength: 120 }
+        manufacturer: { type: [string, 'null'], maxLength: 120 }
+        modelNumber: { type: [string, 'null'], maxLength: 120 }
+        status: { type: string, enum: [DRAFT, ACTIVE, INACTIVE, ARCHIVED] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    ProductPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Product' } }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, format: int64 }
+    ProductVersion:
+      type: object
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+    ProductLifecycle:
+      type: object
+      required: [reason, expectedVersion]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+        expectedVersion: { type: integer, minimum: 0 }
+    ProductCommercial:
+      type: object
+      required: [productId, purchaseReferenceCost, standardSellingPrice, currency, priceBasis, taxTreatment, gstRate, hsn, primaryBarcode, barcodeType, version]
+      description: Returned only by the commercial configuration endpoint, authorized currently for organization-wide Super Admin. Decimal values are exact strings.
+      properties:
+        productId: { type: string, format: uuid }
+        purchaseReferenceCost: { type: [string, 'null'], pattern: '^[0-9]+([.][0-9]{1,6})?$', description: Reference only; not procurement actuals or inventory carrying value. }
+        standardSellingPrice: { type: [string, 'null'], pattern: '^[0-9]+([.][0-9]{1,6})?$', description: Tax-exclusive configured reference price; not transaction revenue. }
+        currency: { type: string, const: INR }
+        priceBasis: { type: string, const: TAX_EXCLUSIVE }
+        taxTreatment: { type: string, enum: [UNCONFIGURED, TAXABLE, NIL_RATED, EXEMPT] }
+        gstRate: { type: [string, 'null'], pattern: '^(100([.]0{1,4})?|([0-9]{1,2})([.][0-9]{1,4})?)$', description: 'StockFlow application integrity limit: taxable rate is greater than zero and at most 100.0000. This is not statutory GST validation.' }
+        hsn: { type: [string, 'null'], pattern: '^[0-9]{4}([0-9]{2})?([0-9]{2})?$' }
+        primaryBarcode: { type: [string, 'null'], maxLength: 64 }
+        barcodeType: { type: [string, 'null'], enum: [GTIN, INTERNAL, null] }
+        version: { type: integer, minimum: 0 }
+    PriceChange:
+      type: object
+      required: [value, expectedVersion, reason]
+      properties:
+        value: { type: [string, 'null'], pattern: '^[0-9]+([.][0-9]{1,6})?$', description: Exact decimal; null clears a reference value. }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    PriceHistory:
+      type: object
+      required: [priceType, previousValue, newValue, currency, actorId, reason, effectiveAt, configurationVersion, correlationId]
+      properties:
+        priceType: { type: string, enum: [PURCHASE_REFERENCE_COST, STANDARD_SELLING_PRICE] }
+        previousValue: { type: [string, 'null'] }
+        newValue: { type: [string, 'null'] }
+        currency: { type: string, const: INR }
+        actorId: { type: string, format: uuid }
+        reason: { type: string }
+        effectiveAt: { type: string, format: date-time }
+        configurationVersion: { type: integer }
+        correlationId: { type: [string, 'null'] }
+    BarcodeChange:
+      type: object
+      required: [type, value, expectedVersion, reason]
+      properties:
+        type: { type: string, enum: [GTIN, INTERNAL] }
+        value: { type: string, maxLength: 64, description: 'GTIN accepts 8, 12, 13 or 14 digits with checksum; internal identifiers use [A-Za-z0-9._/-].' }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    VersionReason:
+      type: object
+      required: [expectedVersion, reason]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    BarcodeLookup:
+      type: object
+      required: [id, sku, name, status]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [DRAFT, ACTIVE, INACTIVE, ARCHIVED] }
+    ProductConversion:
+      type: object
+      required: [id, alternativeUnit, baseUnit, factor, enabled, version, productVersion]
+      properties:
+        id: { type: string, format: uuid }
+        alternativeUnit: { type: string, maxLength: 3 }
+        baseUnit: { type: [string, 'null'], maxLength: 3 }
+        factor: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$', description: Alternative-unit quantity multiplied by factor gives base-unit quantity. }
+        enabled: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        productVersion: { type: integer, minimum: 0 }
+    ConversionCreate:
+      type: object
+      required: [alternativeUnit, factor, expectedProductVersion, reason]
+      properties:
+        alternativeUnit: { type: string, minLength: 1, maxLength: 3 }
+        factor: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        expectedProductVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    ConversionRevision:
+      type: object
+      required: [alternativeUnit, factor, expectedProductVersion, expectedConversionVersion, reason]
+      properties:
+        alternativeUnit: { type: string, minLength: 1, maxLength: 3 }
+        factor: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        expectedProductVersion: { type: integer, minimum: 0 }
+        expectedConversionVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    ConversionEnabled:
+      type: object
+      required: [enabled, expectedProductVersion, expectedConversionVersion, reason]
+      properties:
+        enabled: { type: boolean }
+        expectedProductVersion: { type: integer, minimum: 0 }
+        expectedConversionVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    TaxClassificationChange:
+      type: object
+      required: [treatment, expectedVersion, reason]
+      properties:
+        treatment: { type: string, enum: [UNCONFIGURED, TAXABLE, NIL_RATED, EXEMPT] }
+        rate: { type: [string, 'null'], pattern: '^(100([.]0{1,4})?|([0-9]{1,2})([.][0-9]{1,4})?)$', description: 'TAXABLE requires greater than zero and at most 100.0000; NIL_RATED and EXEMPT require zero; UNCONFIGURED requires null. This is an application integrity boundary, not statutory validation.' }
+        hsn: { type: [string, 'null'], pattern: '^[0-9]{4}([0-9]{2})?([0-9]{2})?$' }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    ConfigurationHistory:
+      type: object
+      required: [type, configurationId, previous, current, actorId, reason, effectiveAt, configurationVersion]
+      properties:
+        type: { type: string, enum: [BARCODE, CONVERSION, TAX] }
+        configurationId: { type: string, format: uuid, description: Empty string for product-level barcode and tax settings. }
+        previous: { type: string, description: JSON representation or empty string when absent. }
+        current: { type: string, description: JSON representation. }
+        actorId: { type: string, format: uuid }
+        reason: { type: string }
+        effectiveAt: { type: string, format: date-time }
+        configurationVersion: { type: integer }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, writeOnly: true, maxLength: 256 }
+    AccessToken:
+      type: object
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string, description: Keep in memory only. }
+        tokenType: { type: string, const: Bearer }
+        expiresIn: { type: integer, example: 600 }
+    CsrfToken:
+      type: object
+      required: [headerName, token]
+      properties:
+        headerName: { type: string, const: X-XSRF-TOKEN }
+        token: { type: string, writeOnly: true }
+    EmailRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties: { email: { type: string, format: email, maxLength: 254 } }
+    PasswordProof:
+      type: object
+      required: [currentPassword]
+      additionalProperties: false
+      properties: { currentPassword: { type: string, writeOnly: true, maxLength: 256 } }
+    TokenPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      additionalProperties: false
+      properties:
+        token: { type: string, writeOnly: true, maxLength: 128 }
+        newPassword: { type: string, writeOnly: true, maxLength: 256 }
+    PasswordChange:
+      type: object
+      required: [currentPassword, newPassword]
+      additionalProperties: false
+      properties:
+        currentPassword: { type: string, writeOnly: true, maxLength: 256 }
+        newPassword: { type: string, writeOnly: true, maxLength: 256 }
+    Session:
+      type: object
+      required: [sessionId, createdAt, lastActivityAt, absoluteExpiresAt, currentSession]
+      properties:
+        sessionId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        lastActivityAt: { type: string, format: date-time }
+        absoluteExpiresAt: { type: string, format: date-time }
+        currentSession: { type: boolean }
+    CurrentEmployee:
+      allOf:
+        - { $ref: '#/components/schemas/Employee' }
+        - type: object
+          properties:
+            roles:
+              type: array
+              items: { type: object, required: [role], properties: { role: { type: string }, warehouseId: { type: [string, 'null'], format: uuid } } }
+            globalCapabilities:
+              type: array
+              description: Effective organization-wide capabilities for the authenticated active employee. Empty when no global capabilities apply. Derived from active role-compatible global grants and inherent Super Admin authority; separate from warehouse role scopes. This no-store snapshot is refreshed by requesting this endpoint again. Protected operations always recheck authorization server-side.
+              items: { type: string, enum: [CATEGORY_MANAGE, PRODUCT_MANAGE, BARCODE_CONVERSION_MANAGE, SELLING_PRICE_READ, SELLING_PRICE_MANAGE, PURCHASE_COST_READ, PURCHASE_COST_MANAGE, SUPPLIER_MANAGE, CATALOGUE_READ, COMMERCIAL_READ, CUSTOMER_MANAGE] }
+    CreateEmployee:
+      type: object
+      required: [employeeCode, email, firstName]
+      additionalProperties: false
+      properties:
+        employeeCode: { type: string, maxLength: 32 }
+        email: { type: string, format: email, maxLength: 254 }
+        firstName: { type: string, maxLength: 100 }
+        lastName: { type: [string, 'null'], maxLength: 100 }
+        phone: { type: [string, 'null'], maxLength: 32 }
+        designation: { type: [string, 'null'], maxLength: 100 }
+    Profile:
+      type: object
+      required: [firstName]
+      additionalProperties: false
+      properties:
+        firstName: { type: string, maxLength: 100 }
+        lastName: { type: [string, 'null'], maxLength: 100 }
+        phone: { type: [string, 'null'], maxLength: 32 }
+        designation: { type: [string, 'null'], maxLength: 100 }
+    Employee:
+      type: object
+      required: [id, employeeCode, email, firstName, lifecycleStatus, accountLocked]
+      properties:
+        id: { type: string, format: uuid }
+        employeeCode: { type: string }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        designation: { type: [string, 'null'] }
+        lifecycleStatus: { type: string, enum: [PENDING_ACTIVATION, ACTIVE, DEACTIVATED] }
+        accountLocked: { type: boolean }
+    EmployeePage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Employee' } }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, format: int64 }
+    SupplierOfferCreate:
+      type: object
+      required: [supplierId, productId, purchaseUnitCode, minimumOrderQuantity, orderIncrement]
+      additionalProperties: false
+      properties:
+        supplierId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        purchaseUnitCode: { type: string, minLength: 1, maxLength: 3 }
+        supplierProductCode: { type: [string, 'null'], maxLength: 100 }
+        supplierProductDescription: { type: [string, 'null'], maxLength: 1000 }
+        minimumOrderQuantity: { type: string, pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,12})([.][0-9]{1,6})?$', description: Exact positive decimal string in the selected purchase unit. }
+        orderIncrement: { type: string, pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,12})([.][0-9]{1,6})?$', description: Exact positive decimal string; increments are measured from zero. }
+        leadTimeDays: { type: [integer, 'null'], minimum: 0, description: Null inherits supplier lead time; zero means same-day lead time. }
+    SupplierOfferUpdate:
+      type: object
+      required: [purchaseUnitCode, minimumOrderQuantity, orderIncrement, expectedVersion, reason]
+      additionalProperties: false
+      properties:
+        purchaseUnitCode: { type: string, minLength: 1, maxLength: 3 }
+        supplierProductCode: { type: [string, 'null'], maxLength: 100 }
+        supplierProductDescription: { type: [string, 'null'], maxLength: 1000 }
+        minimumOrderQuantity: { type: string, pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,12})([.][0-9]{1,6})?$' }
+        orderIncrement: { type: string, pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,12})([.][0-9]{1,6})?$' }
+        leadTimeDays: { type: [integer, 'null'], minimum: 0 }
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    SupplierOffer:
+      type: object
+      required: [id, supplierId, supplierCode, supplierName, productId, productSku, productName, purchaseUnit, conversionId, conversionVersion, conversionFactor, supplierProductCode, supplierProductDescription, minimumOrderQuantity, orderIncrement, leadTimeDays, effectiveLeadTimeDays, lifecycleStatus, currentQuotationId, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        supplierId: { type: string, format: uuid }
+        supplierCode: { type: string }
+        supplierName: { type: [string, 'null'] }
+        productId: { type: string, format: uuid }
+        productSku: { type: string }
+        productName: { type: string }
+        purchaseUnit: { type: string }
+        conversionId: { type: [string, 'null'], format: uuid }
+        conversionVersion: { type: [integer, 'null'], minimum: 0 }
+        conversionFactor: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        supplierProductCode: { type: [string, 'null'] }
+        supplierProductDescription: { type: [string, 'null'] }
+        minimumOrderQuantity: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        orderIncrement: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        leadTimeDays: { type: [integer, 'null'], minimum: 0 }
+        effectiveLeadTimeDays: { type: [integer, 'null'], minimum: 0 }
+        lifecycleStatus: { type: string, enum: [ACTIVE, INACTIVE] }
+        currentQuotationId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+    SupplierOfferPage:
+      type: object
+      required: [content, page, size, totalElements]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/SupplierOffer' } }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        totalElements: { type: integer, format: int64, minimum: 0 }
+    VersionedReason:
+      type: object
+      required: [expectedVersion, reason]
+      additionalProperties: false
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    SupplierQuotationInput:
+      type: object
+      required: [pricePerPurchaseUnit, priceBasis, expectedOfferVersion, reason]
+      additionalProperties: false
+      properties:
+        supplierReference: { type: [string, 'null'], maxLength: 120 }
+        pricePerPurchaseUnit: { type: string, pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,12})([.][0-9]{1,6})?$', description: Exact positive INR decimal string. }
+        priceBasis: { type: string, enum: [TAX_INCLUSIVE, TAX_EXCLUSIVE] }
+        expiresAt: { type: [string, 'null'], format: date-time, description: Exclusive expiry boundary; must be later than commit-time effectiveFrom. }
+        commercialNotes: { type: [string, 'null'], maxLength: 2000 }
+        expectedOfferVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    SupplierQuotation:
+      type: object
+      required: [id, offerId, quotationVersion, supplierReference, pricePerPurchaseUnit, currency, priceBasis, purchaseUnit, conversionId, conversionVersion, conversionFactor, effectiveFrom, expiresAt, effectiveTo, status, expired, commercialNotes, reason, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        offerId: { type: string, format: uuid }
+        quotationVersion: { type: integer, minimum: 1 }
+        supplierReference: { type: [string, 'null'] }
+        pricePerPurchaseUnit: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        currency: { type: string, const: INR }
+        priceBasis: { type: string, enum: [TAX_INCLUSIVE, TAX_EXCLUSIVE] }
+        purchaseUnit: { type: string }
+        conversionId: { type: [string, 'null'], format: uuid }
+        conversionVersion: { type: [integer, 'null'] }
+        conversionFactor: { type: string, pattern: '^[0-9]+([.][0-9]{1,6})?$' }
+        effectiveFrom: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        effectiveTo: { type: [string, 'null'], format: date-time }
+        status: { type: string, enum: [CURRENT, SUPERSEDED, WITHDRAWN] }
+        expired: { type: boolean }
+        commercialNotes: { type: [string, 'null'] }
+        reason: { type: string }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    PreferredOfferInput:
+      type: object
+      required: [offerId, expectedSelectionVersion, reason]
+      additionalProperties: false
+      properties:
+        offerId: { type: string, format: uuid }
+        expectedSelectionVersion: { type: integer, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    PreferredSupplierOffer:
+      type: object
+      required: [productId, selectedOfferId, persistedSelection, selectionActive, effective, blocker, selectedAt, selectionVersion, offer]
+      properties:
+        productId: { type: string, format: uuid }
+        selectedOfferId: { type: [string, 'null'], format: uuid }
+        persistedSelection: { type: boolean }
+        selectionActive: { type: boolean }
+        effective: { type: boolean }
+        blocker: { type: [string, 'null'] }
+        selectedAt: { type: [string, 'null'], format: date-time }
+        selectionVersion: { type: integer, minimum: 0 }
+        offer: { oneOf: [{ $ref: '#/components/schemas/SupplierOffer' }, { type: 'null' }] }
+    PurchaseQuantityInput:
+      type: object
+      required: [requiredBaseQuantity]
+      additionalProperties: false
+      properties:
+        requiredBaseQuantity: { type: string, pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,12})([.][0-9]{1,6})?$' }
+    PurchaseRecommendation:
+      type: object
+      required: [requiredBaseQuantity, recommendedPurchaseQuantity, purchaseUnit, conversionFactor, resultingBaseQuantity, additionalBaseQuantity]
+      properties:
+        requiredBaseQuantity: { type: string }
+        recommendedPurchaseQuantity: { type: string }
+        purchaseUnit: { type: string }
+        conversionFactor: { type: string }
+        resultingBaseQuantity: { type: string }
+        additionalBaseQuantity: { type: string }
+    OfferEligibility:
+      type: object
+      required: [offerId, eligible, blockers, purchaseUnit, conversionFactor, minimumOrderQuantity, orderIncrement, effectiveLeadTimeDays]
+      properties:
+        offerId: { type: string, format: uuid }
+        eligible: { type: boolean }
+        blockers: { type: array, items: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string } } } }
+        purchaseUnit: { type: string }
+        conversionFactor: { type: string }
+        minimumOrderQuantity: { type: string }
+        orderIncrement: { type: string }
+        effectiveLeadTimeDays: { type: [integer, 'null'] }
+  responses:
+    AuthenticationFailure:
+      description: Generic authentication failure. Response is no-store.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication failed. } } }
+    Forbidden:
+      description: Authentication is absent or the operation is denied by authorization/CSRF policy.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    BadRequest:
+      description: Invalid or expired request/token. Recovery tokens receive a generic detail.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    RateLimited:
+      description: Authentication abuse limit reached; response includes Retry-After.
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    SessionLimitReached:
+      description: The employee already has the maximum of three active sessions. No session or authentication token is created; existing sessions remain valid.
+      headers:
+        Cache-Control: { schema: { type: string }, example: no-store }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Conflict, status: 409, detail: "The maximum of 3 active sessions has been reached. Sign out of an existing session before trying again." }
+    NotFound:
+      description: Resource not found.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Conflict:
+      description: State or uniqueness conflict.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
