@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -53,6 +54,39 @@ class WarehouseLifecycleIT {
             mockMvc.perform(get("/api/warehouses").header("Authorization","Bearer warehouse-api-test"))
                     .andExpect(status().isOk());
         } finally { cleanup(f); }
+    }
+
+    @Test void auditorWarehouseSearchReturnsOnlyAssignedWarehouseCodesAndNames() throws Exception {
+        UUID employee=UUID.randomUUID(),session=UUID.randomUUID();
+        String suffix=employee.toString().substring(0,8).toUpperCase(Locale.ROOT);
+        UUID first=UUID.randomUUID(),second=UUID.randomUUID(),hidden=UUID.randomUUID();
+        UUID firstAssignment=UUID.randomUUID(),secondAssignment=UUID.randomUUID();
+        try {
+            jdbc.update("INSERT INTO employees(id,employee_code,email,first_name,lifecycle_status) VALUES(?,?,?,?,'ACTIVE')",bytes(employee),"AUD-"+suffix,employee+"@warehouse.test","Auditor");
+            jdbc.update("INSERT INTO warehouses(id,warehouse_code,name) VALUES(?,?,?)",bytes(first),"HYD-"+suffix,"Hyderabad");
+            jdbc.update("INSERT INTO warehouses(id,warehouse_code,name) VALUES(?,?,?)",bytes(second),"BLR-"+suffix,"Bengaluru");
+            jdbc.update("INSERT INTO warehouses(id,warehouse_code,name) VALUES(?,?,?)",bytes(hidden),"HID-"+suffix,"Restricted warehouse");
+            for (var scope : List.of(new Object[]{first,firstAssignment},new Object[]{second,secondAssignment})) {
+                UUID warehouse=(UUID)scope[0],assignment=(UUID)scope[1];
+                jdbc.update("INSERT INTO employee_warehouse_assignments(id,employee_id,warehouse_id) VALUES(?,?,?)",bytes(assignment),bytes(employee),bytes(warehouse));
+                jdbc.update("INSERT INTO employee_role_assignments(id,employee_id,role_code,warehouse_assignment_id,warehouse_id) VALUES(?,?,'AUDITOR',?,?)",bytes(UUID.randomUUID()),bytes(employee),bytes(assignment),bytes(warehouse));
+            }
+            jdbc.update("INSERT INTO authentication_sessions(id,employee_id,authorization_version,absolute_expires_at,last_reauthenticated_at) VALUES(?,?,0,CURRENT_TIMESTAMP(6)+INTERVAL 1 HOUR,CURRENT_TIMESTAMP(6))",bytes(session),bytes(employee));
+            Jwt auditor=Jwt.withTokenValue("warehouse-auditor-test").header("alg","RS256").subject(employee.toString()).claim("sid",session.toString()).claim("authorization_version",0L).build();
+            when(jwtDecoder.decode("warehouse-auditor-test")).thenReturn(auditor);
+            mockMvc.perform(get("/api/warehouses?page=0&size=100").header("Authorization","Bearer warehouse-auditor-test"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content[0].warehouseCode").value("BLR-"+suffix))
+                    .andExpect(jsonPath("$.content[0].name").value("Bengaluru"))
+                    .andExpect(jsonPath("$.content[1].warehouseCode").value("HYD-"+suffix))
+                    .andExpect(jsonPath("$.content[1].name").value("Hyderabad"));
+        } finally {
+            jdbc.update("DELETE FROM authentication_sessions WHERE id=?",bytes(session));
+            jdbc.update("DELETE FROM employee_role_assignments WHERE employee_id=?",bytes(employee));
+            jdbc.update("DELETE FROM employee_warehouse_assignments WHERE employee_id=?",bytes(employee));
+            jdbc.update("DELETE FROM warehouses WHERE id IN (?,?,?)",bytes(first),bytes(second),bytes(hidden));
+            jdbc.update("DELETE FROM employees WHERE id=?",bytes(employee));
+        }
     }
 
     @Test void legacyAssignedEmployeeCanReadDraftWarehouseButCannotStartNewOperationalWork() {

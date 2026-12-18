@@ -169,4 +169,33 @@ describe('SalesOrdersPageComponent customer access', () => {
     expect(fixture.nativeElement.textContent).toContain('C-001 · Northwind Stores');
     expect(fixture.componentInstance.customerLabel(customer.id)).toBe('C-001 · Northwind Stores');
   });
+
+  it('shows a consistent restricted customer label without making a customer lookup', async () => {
+    const customerList = vi.fn();
+    const customerGet = vi.fn();
+    const order = {
+      id: 'sales-2', orderNumber: 'SO-000002', warehouseCode: 'HYD', warehouseName: 'Hyderabad',
+      customerId: 'restricted-customer', warehouseId: 'warehouse-1', status: 'DRAFT',
+      netTotal: null, taxTotal: null, orderTotal: null, lines: [], version: 1,
+      createdAt: '2026-12-07T00:00:00Z',
+    };
+    await TestBed.configureTestingModule({
+      imports: [SalesOrdersPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => 'sales-2' }, routeConfig: { path: 'sales-orders/:id' } } } },
+        { provide: AuthService, useValue: { currentEmployee: () => ({ id: 'auditor', roles: [{ role: 'AUDITOR', warehouseId: 'warehouse-1' }], globalCapabilities: [] }) } },
+        { provide: CustomerApiService, useValue: { list: customerList, get: customerGet } },
+        { provide: WarehouseApiService, useValue: { listAll: () => of([]) } },
+        { provide: CatalogueApiService, useValue: {} },
+        { provide: SalesOrderApiService, useValue: { get: () => of(order) } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SalesOrdersPageComponent);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.customerLabel(order.customerId)).toBe('Customer information restricted');
+    expect(customerList).not.toHaveBeenCalled();
+    expect(customerGet).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).not.toContain('Customer Customer');
+  });
 });

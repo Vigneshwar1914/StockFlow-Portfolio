@@ -1,6 +1,7 @@
 package com.stockflow.employee;
 
 import com.stockflow.auth.AuthenticationSessionService;
+import com.stockflow.auth.RecruiterAccessPolicy;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -17,12 +18,15 @@ public class CurrentEmployeeService {
     private final AuthenticationSessionService sessions;
     private final JdbcTemplate jdbc;
     private final AuthorizationService authorization;
+    private final RecruiterAccessPolicy recruiterAccess;
 
-    CurrentEmployeeService(EmployeeRepository employees, AuthenticationSessionService sessions, JdbcTemplate jdbc, AuthorizationService authorization) {
+    CurrentEmployeeService(EmployeeRepository employees, AuthenticationSessionService sessions, JdbcTemplate jdbc,
+                           AuthorizationService authorization, RecruiterAccessPolicy recruiterAccess) {
         this.employees = employees;
         this.sessions = sessions;
         this.jdbc = jdbc;
         this.authorization = authorization;
+        this.recruiterAccess = recruiterAccess;
     }
 
     @Transactional
@@ -44,7 +48,8 @@ public class CurrentEmployeeService {
                 (rs, row) -> new RoleScope(EmployeeAccessStore.Role.valueOf(rs.getString(1)),
                         EmployeeAccessStore.uuid(rs.getBytes(2))), bytes(employeeId));
         return new CurrentEmployee(employee.getId(), employee.getEmployeeCode(), employee.getEmail(), employee.getFirstName(),
-                employee.getLastName(), roles, authorization.effectiveGlobalCapabilities(principal));
+                employee.getLastName(), roles, authorization.effectiveGlobalCapabilities(principal),
+                recruiterAccess.isConfiguredRecruiter(employeeId));
     }
 
     private static byte[] bytes(UUID id) {
@@ -54,5 +59,6 @@ public class CurrentEmployeeService {
 
     public record RoleScope(EmployeeAccessStore.Role role, UUID warehouseId) { }
     public record CurrentEmployee(UUID id, String employeeCode, String email, String firstName, String lastName,
-                                  List<RoleScope> roles, java.util.Set<AuthorizationService.GlobalCapability> globalCapabilities) { }
+                                  List<RoleScope> roles, java.util.Set<AuthorizationService.GlobalCapability> globalCapabilities,
+                                  boolean restrictedAccount) { }
 }

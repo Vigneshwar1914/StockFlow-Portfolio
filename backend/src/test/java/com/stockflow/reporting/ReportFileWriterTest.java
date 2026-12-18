@@ -2,7 +2,9 @@ package com.stockflow.reporting;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
@@ -228,13 +230,12 @@ class ReportFileWriterTest {
             byte[] xlsx = ReportFileWriter.xlsx(metadata, report.getValue(), List.of(row));
             try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
                 var sheet = workbook.getSheetAt(0);
-                assertThat(sheet.getRow(7).getPhysicalNumberOfCells()).isEqualTo(report.getValue().size());
-                var ordered = report.getValue().stream().sorted(java.util.Comparator.comparing(
-                        (String key) -> key.equals("id") || key.endsWith("_id"))).toList();
-                if (!ordered.equals(report.getValue())) {
-                    assertThat(sheet.getRow(7).getCell(ordered.size()-1).getStringCellValue())
-                            .isEqualTo("123e4567-e89b-12d3-a456-426614174000");
-                }
+                var ordered = report.getValue().stream().filter(key -> !key.equals("id") && !key.endsWith("_id")).toList();
+                assertThat(sheet.getRow(6).getPhysicalNumberOfCells()).isEqualTo(ordered.size());
+                assertThat(sheet.getRow(7).getPhysicalNumberOfCells()).isEqualTo(ordered.size());
+                StringBuilder workbookValues = new StringBuilder();
+                for (Row valueRow : sheet) for (Cell valueCell : valueRow) workbookValues.append(valueCell.toString());
+                assertThat(workbookValues.toString()).doesNotContain("123e4567-e89b-12d3-a456-426614174000");
                 for (int column = 0; column < ordered.size(); column++) {
                     if (ordered.get(column).contains("quantity") || ordered.get(column).endsWith("_delta")
                             || ordered.get(column).contains("threshold") || ordered.get(column).contains("value")

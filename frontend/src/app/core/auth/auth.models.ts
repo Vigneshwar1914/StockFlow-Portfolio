@@ -17,6 +17,7 @@ export interface CurrentEmployee {
   lastName: string | null;
   roles: RoleScope[];
   globalCapabilities?: readonly GlobalCapability[];
+  restrictedAccount?: boolean;
 }
 
 export type GlobalCapability =

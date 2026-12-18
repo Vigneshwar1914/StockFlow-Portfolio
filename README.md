@@ -2,13 +2,18 @@
 
 StockFlow tracks inventory, procurement and sales across warehouses. A distributor can see how much stock sales can promise and what the remaining inventory is worth after receipts, damage and transfers.
 
-This repository is a curated public source distribution of **StockFlow v1.0.1**. It contains a snapshot of the application and selected documentation. Development history stays in a separate private repository.
+This repository is a curated public source distribution of **StockFlow v1.0.2**. It contains a snapshot of the application and selected documentation. Development history stays in a separate private repository.
 
-## Live application
+## Live recruiter demo
 
-[Open StockFlow](https://stockflow.is-cod.in) · The deployed application runs **v1.0.0**. Business screens require an authorized account. Explore the [synthetic demo records](docs/demo-data.md) without signing in.
+1. [Open StockFlow](https://stockflow.is-cod.in) and sign in with the recruiter details shared privately by the project owner. If you need access, request those details directly from the owner.
+2. Open **Inventory** and use the **Warehouse** selector to compare stock at the two demo locations. Select a product to review its movements.
+3. Open **Reports**, choose **Inventory Stock Report**, select a warehouse and preview the results. Compare the PDF and Excel exports.
+4. Sign out when you finish. This closes only your session.
 
-Version 1.0.1 improves transfer listing and independent development setup. This distribution has not been independently tested or deployed.
+The shared account has auditor access to synthetic data. Account settings and administration are unavailable. Sessions end after 15 minutes of inactivity or one hour in total. If your session expires, sign in again.
+
+Without signing in, you can browse the [demo records](docs/demo-data.md) and screenshots below.
 
 ## Application screenshots
 

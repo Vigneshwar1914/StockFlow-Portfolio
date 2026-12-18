@@ -8,6 +8,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -20,13 +23,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @ActiveProfiles("test")
 @ContextConfiguration(initializers = TestDatabaseGuard.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class EmployeeManagementIT {
+    private static final UUID RECRUITER_ID = UUID.randomUUID();
+    private static final UUID RECRUITER_WAREHOUSE_ONE = UUID.randomUUID();
+    private static final UUID RECRUITER_WAREHOUSE_TWO = UUID.randomUUID();
     @Autowired EmployeeManagementService employees;
+    @Autowired GlobalGrantService globalGrants;
     @Autowired AuthorizationService authorization;
+    @Autowired com.stockflow.auth.AuthenticationSessionService authenticationSessions;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @Autowired org.springframework.web.context.WebApplicationContext web;
     @Autowired org.springframework.security.web.FilterChainProxy security;
+
+    @DynamicPropertySource
+    static void recruiterProperties(DynamicPropertyRegistry registry) {
+        registry.add("stockflow.auth.recruiter.enabled", () -> "true");
+        registry.add("stockflow.auth.recruiter.employee-id", RECRUITER_ID::toString);
+        registry.add("stockflow.auth.recruiter.warehouse-ids", () -> RECRUITER_WAREHOUSE_ONE + "," + RECRUITER_WAREHOUSE_TWO);
+    }
 
     @Test
     void employeeControllerRemainsBehindDefaultDeny() throws Exception {
@@ -216,6 +232,76 @@ class EmployeeManagementIT {
             assertThatThrownBy(() -> employees.grantRole(admin, auditorId, EmployeeAccessStore.Role.INVENTORY_MANAGER, auditorWarehouse))
                     .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         });
+    }
+
+    @Test
+    void recruiterCannotReceiveAdditionalWarehouseRolesWarehousesOrGlobalGrants() {
+        rollback(() -> {
+            UUID adminId;
+            Jwt admin = principal(true);
+            adminId = UUID.fromString(admin.getSubject());
+            jdbc.update("UPDATE authentication_sessions SET last_reauthenticated_at=CURRENT_TIMESTAMP(6) WHERE id=?",
+                    bytes(UUID.fromString(admin.getClaimAsString("sid"))));
+            jdbc.update("INSERT INTO employees(id,employee_code,email,first_name,lifecycle_status) VALUES(?,?,?,'Synthetic recruiter','ACTIVE')",
+                    bytes(RECRUITER_ID), "SF-REC-" + RECRUITER_ID.toString().substring(0, 8).toUpperCase(),
+                    RECRUITER_ID + "@stockflow.test");
+            insertWarehouse(RECRUITER_WAREHOUSE_ONE, "REC1");
+            insertWarehouse(RECRUITER_WAREHOUSE_TWO, "REC2");
+            UUID unexpectedWarehouse = warehouse();
+            assignRecruiterAuditor(RECRUITER_WAREHOUSE_ONE, adminId);
+            assignRecruiterAuditor(RECRUITER_WAREHOUSE_TWO, adminId);
+
+            assertThatThrownBy(() -> employees.grantWarehouse(admin, RECRUITER_ID, unexpectedWarehouse))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("configured synthetic warehouses");
+            assertThatThrownBy(() -> employees.grantRole(admin, RECRUITER_ID,
+                    EmployeeAccessStore.Role.INVENTORY_MANAGER, RECRUITER_WAREHOUSE_ONE))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("configured warehouse Auditor");
+            assertThatThrownBy(() -> globalGrants.grant(admin, RECRUITER_ID, EmployeeAccessStore.Role.AUDITOR,
+                    "Synthetic recruiter restriction test"))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("cannot receive global role grants");
+        });
+    }
+
+    @Test
+    void expiredRevokedRecruiterSessionAndRefreshHistoryAreRemovedByBoundedCleanup() {
+        rollback(() -> {
+            jdbc.update("INSERT INTO employees(id,employee_code,email,first_name,lifecycle_status) "
+                            + "VALUES(?,?,?,'Synthetic recruiter','ACTIVE')",
+                    bytes(RECRUITER_ID), "SF-REC-CLEANUP-" + RECRUITER_ID.toString().substring(0, 8).toUpperCase(),
+                    RECRUITER_ID + "@stockflow.test");
+            UUID session = UUID.randomUUID();
+            jdbc.update("INSERT INTO authentication_sessions(id,employee_id,authorization_version,created_at,"
+                            + "last_activity_at,absolute_expires_at,revoked_at,revoke_reason) "
+                            + "VALUES(?,?,0,'1970-01-01 00:00:01','1970-01-01 00:00:01','1970-01-01 00:00:02',"
+                            + "'1970-01-01 00:00:01','USER_LOGOUT')",
+                    bytes(session), bytes(RECRUITER_ID));
+            jdbc.update("INSERT INTO refresh_tokens(id,session_id,token_hash,created_at,expires_at) "
+                            + "VALUES(?,?,?,'1970-01-01 00:00:01','1970-01-01 00:00:02')",
+                    bytes(UUID.randomUUID()), bytes(session), new byte[32]);
+
+            authenticationSessions.purgeExpiredBatch();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM authentication_sessions WHERE id=?",
+                    Integer.class, bytes(session))).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM refresh_tokens WHERE session_id=?",
+                    Integer.class, bytes(session))).isZero();
+        });
+    }
+
+    private void insertWarehouse(UUID id, String suffix) {
+        jdbc.update("INSERT INTO warehouses(id,warehouse_code,name,lifecycle_status) VALUES(?,?,?,'ACTIVE')",
+                bytes(id), "SF-" + suffix + "-" + id.toString().substring(0, 6).toUpperCase(), "Synthetic recruiter warehouse " + suffix);
+    }
+
+    private void assignRecruiterAuditor(UUID warehouse, UUID assignedBy) {
+        UUID assignment = UUID.randomUUID();
+        jdbc.update("INSERT INTO employee_warehouse_assignments(id,employee_id,warehouse_id,assigned_by) VALUES(?,?,?,?)",
+                bytes(assignment), bytes(RECRUITER_ID), bytes(warehouse), bytes(assignedBy));
+        jdbc.update("INSERT INTO employee_role_assignments(id,employee_id,role_code,warehouse_assignment_id,warehouse_id,assigned_by) "
+                        + "VALUES(?,?,'AUDITOR',?,?,?)",
+                bytes(UUID.randomUUID()), bytes(RECRUITER_ID), bytes(assignment), bytes(warehouse), bytes(assignedBy));
     }
 
     @Test

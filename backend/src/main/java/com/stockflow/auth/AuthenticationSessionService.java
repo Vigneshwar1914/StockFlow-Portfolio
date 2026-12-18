@@ -12,10 +12,13 @@ import java.util.UUID;
 public class AuthenticationSessionService {
     private final AuthenticationSessionStore store;
     private final RefreshTokenSecrets secrets;
+    private final RecruiterAccessPolicy recruiterAccess;
 
-    public AuthenticationSessionService(AuthenticationSessionStore store, RefreshTokenSecrets secrets) {
+    public AuthenticationSessionService(AuthenticationSessionStore store, RefreshTokenSecrets secrets,
+                                        RecruiterAccessPolicy recruiterAccess) {
         this.store = store;
         this.secrets = secrets;
+        this.recruiterAccess = recruiterAccess;
     }
 
     SessionGrant create(UUID employeeId, long authorizationVersion) {
@@ -46,7 +49,9 @@ public class AuthenticationSessionService {
 
     /** Accepts the verified resource-server principal. Never pass an unverified token or request fields here. */
     public List<SessionSummary> listOwnSessions(Jwt verifiedPrincipal) {
-        return store.listOwnSessions(SessionActor.from(verifiedPrincipal));
+        SessionActor actor = SessionActor.from(verifiedPrincipal);
+        rejectSharedAccountManagement(actor);
+        return store.listOwnSessions(actor);
     }
 
     public void logoutCurrent(Jwt verifiedPrincipal) {
@@ -55,16 +60,24 @@ public class AuthenticationSessionService {
     }
 
     public void revokeOwnSession(Jwt verifiedPrincipal, UUID targetSessionId) {
-        store.revokeOwnSessions(SessionActor.from(verifiedPrincipal), Objects.requireNonNull(targetSessionId));
+        SessionActor actor = SessionActor.from(verifiedPrincipal);
+        rejectSharedAccountManagement(actor);
+        store.revokeOwnSessions(actor, Objects.requireNonNull(targetSessionId));
     }
 
     public void logoutAll(Jwt verifiedPrincipal) {
-        store.revokeOwnSessions(SessionActor.from(verifiedPrincipal), null);
+        SessionActor actor = SessionActor.from(verifiedPrincipal);
+        rejectSharedAccountManagement(actor);
+        store.revokeOwnSessions(actor, null);
     }
 
     /** Call only after qualifying business activity, never from polling, authentication, or refresh. */
-    public boolean recordBusinessActivity(Jwt verifiedPrincipal) {
+    public boolean recordBusinessActivity(Jwt verifiedPrincipal, boolean recentUserInteraction) {
         var actor = SessionActor.from(verifiedPrincipal);
+        if (recruiterAccess.isConfiguredRecruiter(actor.employeeId())) {
+            if (!recentUserInteraction) return false;
+            return store.recordRecruiterBusinessActivity(actor.sessionId(), actor.employeeId(), actor.authorizationVersion());
+        }
         return store.recordBusinessActivity(actor.sessionId(), actor.employeeId(), actor.authorizationVersion());
     }
 
@@ -75,6 +88,12 @@ public class AuthenticationSessionService {
 
     public int purgeExpiredBatch() {
         return store.purgeExpiredBatch();
+    }
+
+    private void rejectSharedAccountManagement(SessionActor actor) {
+        if (recruiterAccess.isConfiguredRecruiter(actor.employeeId())) {
+            throw new org.springframework.security.access.AccessDeniedException("This account action is unavailable.");
+        }
     }
 
     public record SessionSummary(UUID sessionId, Instant createdAt, Instant lastActivityAt,

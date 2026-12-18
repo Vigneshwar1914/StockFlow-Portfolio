@@ -53,7 +53,8 @@ public class SecurityConfiguration {
         CorsConfiguration cors=new CorsConfiguration();
         cors.setAllowedOrigins(allowedOrigins);
         cors.setAllowedMethods(List.of("GET","POST","PUT","DELETE","OPTIONS"));
-        cors.setAllowedHeaders(List.of("Content-Type","X-XSRF-TOKEN","Authorization","API-Version"));
+        cors.setAllowedHeaders(List.of("Content-Type","X-XSRF-TOKEN","Authorization","API-Version",
+                "X-StockFlow-User-Activity"));
         cors.setAllowCredentials(true);
         cors.setMaxAge(600L);
         UrlBasedCorsConfigurationSource source=new UrlBasedCorsConfigurationSource();
@@ -63,7 +64,8 @@ public class SecurityConfiguration {
 
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @Bean
-    SecurityFilterChain applicationSecurity(HttpSecurity http, ObjectProvider<JwtDecoder> decoders) throws Exception {
+    SecurityFilterChain applicationSecurity(HttpSecurity http, ObjectProvider<JwtDecoder> decoders,
+                                           ObjectProvider<com.stockflow.auth.AuthenticationSessionService> sessionProvider) throws Exception {
         if (jwtEnabled) {
             JwtDecoder decoder = decoders.getObject();
             http.oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.decoder(decoder)));
@@ -77,7 +79,7 @@ public class SecurityConfiguration {
         authenticationCsrf.setRequestHandler(new CsrfTokenRequestAttributeHandler());
         authenticationCsrf.setAccessDeniedHandler((request, response, exception) -> writeProblem(response,
                 HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Access is denied."));
-        return http.cors(cors -> {})
+        http.cors(cors -> {})
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens)
@@ -106,8 +108,13 @@ public class SecurityConfiguration {
                         (request, response, exception) -> writeProblem(response,
                                 HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication is required."))
                         .accessDeniedHandler((request, response, exception) -> writeProblem(response,
-                                HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Access is denied.")))
-                .build();
+                                HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Access is denied.")));
+        com.stockflow.auth.AuthenticationSessionService sessions = sessionProvider.getIfAvailable();
+        if (sessions != null) {
+            http.addFilterAfter(new com.stockflow.auth.SessionActivityFilter(sessions),
+                    org.springframework.security.web.access.intercept.AuthorizationFilter.class);
+        }
+        return http.build();
     }
 
     private static boolean isManagementHealth(HttpServletRequest request) {

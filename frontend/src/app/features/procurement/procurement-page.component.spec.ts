@@ -25,6 +25,31 @@ describe('ProcurementPageComponent goods receipt selection', () => {
     }],
   });
 
+  it('uses only assigned warehouses and skips the protected supplier lookup for an auditor', () => {
+    const supplierLookup = vi.fn();
+    const purchaseOrders = vi.fn(() => of({ content: [], page: 0, size: 25, totalElements: 0, totalPages: 0 }));
+    const assigned = [
+      { id: 'warehouse-1', warehouseCode: 'HYD', name: 'Hyderabad', allowNewProcurement: true },
+      { id: 'warehouse-2', warehouseCode: 'BLR', name: 'Bengaluru', allowNewProcurement: true },
+    ];
+    TestBed.configureTestingModule({ providers: [
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: { snapshot: { routeConfig: { path: 'purchase-orders' }, paramMap: { get: () => null }, queryParamMap: { get: () => null } } } },
+      { provide: AuthService, useValue: { currentEmployee: () => ({ id: 'auditor', roles: [{ role: 'AUDITOR', warehouseId: 'warehouse-1' }, { role: 'AUDITOR', warehouseId: 'warehouse-2' }], globalCapabilities: [] }) } },
+      { provide: SupplierApiService, useValue: { list: supplierLookup } },
+      { provide: WarehouseApiService, useValue: { listAll: () => of(assigned) } },
+      { provide: ProcurementApiService, useValue: { purchaseOrders } },
+    ] });
+    const fixture = TestBed.createComponent(ProcurementPageComponent);
+    fixture.detectChanges();
+    expect(supplierLookup).not.toHaveBeenCalled();
+    expect(purchaseOrders).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: 'warehouse-1' }));
+    const warehouse = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(Array.from(warehouse.options).map(option => option.textContent?.trim()))
+      .toEqual(['HYD · Hyderabad', 'BLR · Bengaluru']);
+    expect(fixture.nativeElement.textContent).not.toContain('All suppliers');
+  });
+
   it.each([true, false])('renders six distinct API rows with purchase cost access %s', (costs) => {
     const states = ['DRAFT','PENDING_APPROVAL','REJECTED','APPROVED','PARTIALLY_RECEIVED','RECEIVED'];
     const content = states.map((status, index) => ({

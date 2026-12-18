@@ -167,7 +167,8 @@ class EmployeeAuthenticationIT {
     }
 
     private EmployeeAuthenticationService service() {
-        return new EmployeeAuthenticationService(ipLimiter, employees, throttles, passwords, dummyHash, sessions, issuer);
+        return new EmployeeAuthenticationService(ipLimiter, employees, throttles, passwords, dummyHash, sessions, issuer,
+                RecruiterAccessPolicy.disabled(jdbc));
     }
 
     private UUID insertEmployee(String lifecycle) {

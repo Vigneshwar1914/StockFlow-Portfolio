@@ -180,13 +180,13 @@ class AuthenticationFoundationIT {
             });
             var activity = executor.submit(() -> {
                 barrier.await(10, TimeUnit.SECONDS);
-                return sessions.recordBusinessActivity(principal(grant));
+                return sessions.recordBusinessActivity(principal(grant), true);
             });
             logout.get(30, TimeUnit.SECONDS);
             activity.get(30, TimeUnit.SECONDS);
             String replacement = refresh.get(30, TimeUnit.SECONDS);
             assertThat(sessions.isCurrent(grant.sessionId(), grant.employeeId(), 0)).isFalse();
-            assertThat(sessions.recordBusinessActivity(principal(grant))).isFalse();
+            assertThat(sessions.recordBusinessActivity(principal(grant), true)).isFalse();
             assertThatThrownBy(() -> rotations.rotate(replacement == null ? grant.refreshToken() : replacement))
                     .isInstanceOf(InvalidAuthenticationException.class);
         }
@@ -310,6 +310,31 @@ class AuthenticationFoundationIT {
         });
         assertThatThrownBy(() -> rotations.rotate(live.refreshToken())).isInstanceOf(InvalidAuthenticationException.class);
         assertThat(sessions.isCurrent(live.sessionId(), live.employeeId(), 0)).isFalse();
+    }
+
+    @Test
+    void cleanupProcessesMultipleExpiredSessionsWithinItsBoundedBatch() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            UUID employee = insertEmployee();
+            for (int index = 0; index < 26; index++) {
+                UUID session = UUID.randomUUID();
+                jdbc.update("INSERT INTO authentication_sessions(id,employee_id,authorization_version,created_at,"
+                                + "last_activity_at,absolute_expires_at) VALUES(?,?,0,'1999-01-01 00:00:00',"
+                                + "'1999-01-01 00:00:00','2000-01-01 00:00:00')",
+                        bytes(session), bytes(employee));
+                jdbc.update("INSERT INTO refresh_tokens(id,session_id,token_hash,created_at,expires_at) "
+                                + "VALUES(?,?,?,'1999-01-01 00:00:00','2000-01-01 00:00:00')",
+                        bytes(UUID.randomUUID()), bytes(session), refreshSecrets.hash(refreshSecrets.generate()));
+            }
+
+            assertThat(sessionStore.purgeExpiredBatch()).isEqualTo(25);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM authentication_sessions WHERE employee_id=?",
+                    Integer.class, bytes(employee))).isEqualTo(1);
+            assertThat(sessionStore.purgeExpiredBatch()).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM authentication_sessions WHERE employee_id=?",
+                    Integer.class, bytes(employee))).isZero();
+            status.setRollbackOnly();
+        });
     }
 
     private static org.springframework.security.oauth2.jwt.Jwt principal(AuthenticationSessionService.SessionGrant grant) {

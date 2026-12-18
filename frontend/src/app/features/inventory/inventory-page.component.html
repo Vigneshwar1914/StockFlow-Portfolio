@@ -15,14 +15,17 @@
 
   @if (global() || ids().length > 1) {
     <label class="warehouse-select">Warehouse
-      <select [value]="selected()" (change)="selectWarehouse($any($event.target).value)">
-        @if (global() && mode !== 'movements') { <option value="">All authorized warehouses</option> }
+      <select (change)="selectWarehouse($any($event.target).value)">
+        @if (global() && mode !== 'movements') { <option [selected]="!selected()" value="">All authorized warehouses</option> }
         @for (warehouse of warehouses(); track warehouse.id) {
-          <option [value]="warehouse.id">{{ warehouse.warehouseCode }} · {{ warehouse.name }}</option>
+          <option [selected]="warehouse.id === selected()" [value]="warehouse.id">{{ warehouse.warehouseCode }} · {{ warehouse.name }}</option>
         }
       </select>
     </label>
   }
+
+  @if (warehouseLookupLoading()) { <p role="status">Loading authorized warehouse choices…</p> }
+  @if (warehouseLookupError()) { <p class="notice" role="alert">Warehouse choices could not be loaded. {{ warehouseLookupError() }} <button type="button" (click)="loadScopedWarehouses()">Retry warehouse lookup</button></p> }
 
   @if (error()) {
     <p class="notice" role="alert">{{ error() }}
@@ -40,12 +43,12 @@
             <tr>
               <td><a [routerLink]="['/inventory', balance.mappingId]" [queryParams]="{ warehouseId: balance.warehouseId }">{{ productName(balance.productId) }}</a><small>{{ statusLabel(balance.mappingStatus) }}</small></td>
               <td>{{ warehouseName(balance.warehouseId) }}</td>
-              <td>{{ quantityWithUnit(balance.productId, balance.sellableQuantity) }}</td>
-              <td>{{ quantityWithUnit(balance.productId, reservedQuantity(balance)) }}</td>
-              <td>{{ quantityWithUnit(balance.productId, balance.availableQuantity) }}</td>
-              <td>{{ quantityWithUnit(balance.productId, balance.damagedQuantity) }}</td>
-              <td>{{ quantityWithUnit(balance.productId, balance.quarantinedQuantity) }}</td>
-              <td>{{ quantityWithUnit(balance.productId, balance.physicalQuantity) }}</td>
+              <td class="quantity">{{ quantityWithUnit(balance.productId, balance.sellableQuantity) }}</td>
+              <td class="quantity">{{ quantityWithUnit(balance.productId, reservedQuantity(balance)) }}</td>
+              <td class="quantity">{{ quantityWithUnit(balance.productId, balance.availableQuantity) }}</td>
+              <td class="quantity">{{ quantityWithUnit(balance.productId, balance.damagedQuantity) }}</td>
+              <td class="quantity">{{ quantityWithUnit(balance.productId, balance.quarantinedQuantity) }}</td>
+              <td class="quantity">{{ quantityWithUnit(balance.productId, balance.physicalQuantity) }}</td>
               @if (costs()) { <td>@if (balance.carryingValue == null) { <span>{{ statusLabel(balance.valuationStatus) }}</span> } @else { <app-money-amount [text]="formatInr(balance.carryingValue)" /> }</td> }
             </tr>
           } @empty { <tr><td [attr.colspan]="costs() ? 9 : 8">No stock balances on this page.</td></tr> }

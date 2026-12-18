@@ -40,7 +40,7 @@ class ReportingServiceIT {
     @MockitoBean InventoryPostingAvailability postingAvailability;
 
     @Test @Transactional
-    void dashboardAlertsAndInventoryReportUsePersistedWarehouseData() {
+    void dashboardAlertsAndInventoryReportUsePersistedWarehouseData() throws Exception {
         Fixture f=fixture();
         int configured = jdbc.update("UPDATE organization_settings SET time_zone='Asia/Kolkata' WHERE singleton_id=1");
         if (configured == 0) {
@@ -61,15 +61,29 @@ class ReportingServiceIT {
         assertThat(dashboard.activeProducts()).isGreaterThanOrEqualTo(1);
         assertThat(dashboard.outOfStockProducts()).isGreaterThanOrEqualTo(1);
         assertThat(reporting.alerts(f.admin,null,0,100).content()).anySatisfy(a->assertThat(a.type()).isEqualTo("OUT_OF_STOCK"));
-        var report=reporting.report(f.admin,"inventory-stock",new ReportingService.Filter(f.warehouse,null,null,null,null),0,25);
+        var inventoryFilter=new ReportingService.Filter(f.warehouse,f.product,null,null,null);
+        var report=reporting.report(f.admin,"inventory-stock",inventoryFilter,0,25);
         assertThat(report.totalElements()).isEqualTo(1);
+        assertThat(report.report()).isEqualTo("Inventory Stock Report");
         assertThat(report.content().getFirst()).containsEntry("product_id",f.product.toString());
-        var inventoryXlsx=reporting.export(f.admin,"inventory-stock",new ReportingService.Filter(f.warehouse,null,null,null,null),"xlsx");
+        var inventoryXlsx=reporting.export(f.admin,"inventory-stock",inventoryFilter,"xlsx");
         assertThat(inventoryXlsx.bytes()).startsWith((byte)0x50,(byte)0x4b);
-        assertThat(workbookText(inventoryXlsx.bytes())).contains("Reporting product", "Reporting warehouse", "Organization:", "IST");
-        var inventoryPdf=reporting.export(f.admin,"inventory-stock",new ReportingService.Filter(f.warehouse,null,null,null,null),"pdf");
+        String warehouseCode=jdbc.queryForObject("SELECT warehouse_code FROM warehouses WHERE id=?",String.class,b(f.warehouse));
+        String workbook=workbookText(inventoryXlsx.bytes());
+        assertThat(workbook).contains("Reporting product", "Reporting warehouse", "Organization:", "Warehouse: "+warehouseCode+" · Reporting warehouse", "Product: RP-", "IST")
+                .doesNotContain(f.warehouse.toString(),f.product.toString());
+        try(var exported=WorkbookFactory.create(new java.io.ByteArrayInputStream(inventoryXlsx.bytes()))) {
+            assertThat(exported.getNumberOfSheets()).isEqualTo(1);
+            assertThat(exported.isSheetHidden(0)).isFalse();
+            assertThat(exported.getSheetAt(0).getRow(6).getPhysicalNumberOfCells()).isEqualTo(8);
+        }
+        var inventoryPdf=reporting.export(f.admin,"inventory-stock",inventoryFilter,"pdf");
         assertThat(inventoryPdf.contentType()).isEqualTo("application/pdf");
-        assertThat(pdfText(inventoryPdf.bytes())).contains("Reporting product", "Reporting warehouse", "Organization:", "IST");
+        try(var document=Loader.loadPDF(inventoryPdf.bytes())) {
+            assertThat(document.getDocumentInformation().getTitle()).isEqualTo("Inventory Stock Report");
+            assertThat(new PDFTextStripper().getText(document)).contains("Reporting product", "Reporting warehouse", "Organization:", "Warehouse: "+warehouseCode, "IST")
+                    .doesNotContain(f.warehouse.toString(),f.product.toString());
+        }
         assertThat(reporting.dashboard(f.manager,f.warehouse).inventoryValuation()).isNull();
         assertThatThrownBy(()->reporting.report(f.manager,"inventory-valuation",new ReportingService.Filter(f.warehouse,null,null,null,null),0,25)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(()->reporting.export(f.manager,"inventory-valuation",new ReportingService.Filter(f.warehouse,null,null,null,null),"pdf")).isInstanceOf(AccessDeniedException.class);

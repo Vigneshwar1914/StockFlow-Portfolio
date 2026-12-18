@@ -91,3 +91,40 @@ html body .sf-contextual-page-header > .sf-page-header-actions {
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* Shared operations typography follows the Dashboard's heading, scope and list styles. */
+.page-workspace :is(app-inventory-page, app-procurement-page, app-sales-orders-page, app-stock-operations-page) {
+  :is(.page, .procurement-page) {
+    font: 400 13px/1.5 var(--sf-interface);
+
+    :is(.heading, .page-head) h1 {
+      font: 700 26px/1.2 var(--sf-display);
+      letter-spacing: -.03em;
+      color: var(--sf-ink);
+      @media (max-width: 520px) { font-size: 23px; }
+    }
+    .eyebrow {
+      color: var(--sf-muted);
+      font: 600 10px/1.4 var(--sf-interface);
+      letter-spacing: .1em;
+    }
+    h2 { font: 600 15px/20px var(--sf-display); }
+    label { font: 500 12px/1.5 var(--sf-interface); }
+    :is(.warehouse-select, .filters, .toolbar, .panel) select, :is(select, input, textarea) { font: 400 13px var(--sf-interface); }
+    button { font: 600 12px var(--sf-interface); }
+    table th {
+      font: 600 10px/14px var(--sf-interface);
+      letter-spacing: .055em;
+      color: var(--sf-muted);
+    }
+    table td { font: 500 12px/1.5 var(--sf-interface); }
+    table td.quantity { font: 500 12px var(--sf-mono); font-variant-numeric: tabular-nums; }
+    table small { font: 400 11px/17px var(--sf-interface); }
+    a:not(.primary):not(.button) {
+      font: 600 11px var(--sf-interface);
+      color: var(--sf-pine);
+      text-decoration: none;
+      &:hover, &:focus-visible { text-decoration: underline; }
+    }
+  }
+}

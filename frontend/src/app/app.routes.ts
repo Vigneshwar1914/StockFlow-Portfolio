@@ -1,5 +1,5 @@
 import { CanDeactivateFn, Routes } from '@angular/router';
-import { authenticatedGuard, dashboardLandingGuard, employeeAdminGuard, guestOnlyGuard, moduleNavigationGuard, supplierManageGuard, supplierOffersReadGuard, supplierReadGuard, warehouseReadGuard, warehouseManageGuard, inventoryReadGuard, procurementReadGuard, procurementManageGuard, receiptCreateGuard, customerReadGuard, salesReadGuard, salesManageGuard, salesDispatchGuard, stockOperationsReadGuard, stockOperationsManageGuard } from './core/auth/auth.guards';
+import { accountActionsGuard, authenticatedGuard, dashboardLandingGuard, employeeAdminGuard, guestOnlyGuard, moduleNavigationGuard, supplierManageGuard, supplierOffersReadGuard, supplierReadGuard, warehouseReadGuard, warehouseManageGuard, inventoryReadGuard, procurementReadGuard, procurementManageGuard, receiptCreateGuard, customerReadGuard, salesReadGuard, salesManageGuard, salesDispatchGuard, stockOperationsReadGuard, stockOperationsManageGuard } from './core/auth/auth.guards';
 import { catalogueUnsavedGuard } from './features/catalogue/catalogue-unsaved.guard';
 import { warehouseUnsavedGuard } from './features/warehouses/warehouse-unsaved.guard';
 import { procurementUnsavedGuard } from './features/procurement/procurement-unsaved.guard';
@@ -36,8 +36,8 @@ export const routes: Routes = [
       { path: 'employees/:id', canActivate: [employeeAdminGuard], canDeactivate: [employeeUnsavedGuard], loadComponent: () => import('./features/employees/employee-details.component').then(m => m.EmployeeDetailsComponent), data: { title: 'Employee details' } },
       { path: 'reports', canActivate: [inventoryReadGuard], loadComponent: () => import('./features/reports/reports-page.component').then((m) => m.ReportsPageComponent), data: { title: 'Reports' } },
       { path: 'audit', canActivate: [employeeAdminGuard], loadComponent: () => import('./features/audit/audit-page.component').then((m) => m.AuditPageComponent), data: { title: 'Audit history' } },
-      { path: 'settings', canDeactivate: [settingsUnsavedGuard], loadComponent: () => import('./features/settings/settings-page.component').then((m) => m.SettingsPageComponent), data: { title: 'Settings' } },
-      { path: 'change-password', loadComponent: () => import('./features/auth/auth-page.component').then((m) => m.AuthPageComponent), data: { mode: 'change-password', title: 'Change password' } },
+      { path: 'settings', canActivate: [accountActionsGuard], canDeactivate: [settingsUnsavedGuard], loadComponent: () => import('./features/settings/settings-page.component').then((m) => m.SettingsPageComponent), data: { title: 'Settings' } },
+      { path: 'change-password', canActivate: [accountActionsGuard], loadComponent: () => import('./features/auth/auth-page.component').then((m) => m.AuthPageComponent), data: { mode: 'change-password', title: 'Change password' } },
       { path: 'products', loadComponent: () => import('./features/catalogue/catalogue-page.component').then((m) => m.CataloguePageComponent), data: { title: 'Products' } },
       { path: 'products/new', canDeactivate: [catalogueUnsavedGuard], loadComponent: () => import('./features/catalogue/catalogue-page.component').then((m) => m.CataloguePageComponent), data: { title: 'Add product' } },
       { path: 'products/:id/edit', canDeactivate: [catalogueUnsavedGuard], loadComponent: () => import('./features/catalogue/catalogue-page.component').then((m) => m.CataloguePageComponent), data: { title: 'Edit product' } },

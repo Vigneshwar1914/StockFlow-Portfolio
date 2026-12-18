@@ -64,6 +64,10 @@ stockflow:
     from: ${SMTP_FROM:stockflow@localhost}
     frontend-base-url: ${STOCKFLOW_FRONTEND_BASE_URL:https://localhost:4200}
   auth:
+    recruiter:
+      enabled: ${STOCKFLOW_RECRUITER_ENABLED:false}
+      employee-id: ${STOCKFLOW_RECRUITER_EMPLOYEE_ID:}
+      warehouse-ids: ${STOCKFLOW_RECRUITER_WAREHOUSE_IDS:}
     refresh-cookie:
       name: ${STOCKFLOW_REFRESH_COOKIE_NAME:stockflow_refresh}
       secure: ${STOCKFLOW_REFRESH_COOKIE_SECURE:true}

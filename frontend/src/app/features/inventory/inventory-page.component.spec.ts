@@ -5,7 +5,7 @@ import { ActivatedRoute, provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { InventoryPageComponent } from './inventory-page.component';
 
-function setup(mode: 'list' | 'movements' = 'list') {
+function setup(mode: 'list' | 'movements' = 'list', scoped = false) {
   TestBed.configureTestingModule({
     imports: [InventoryPageComponent],
     providers: [
@@ -17,7 +17,7 @@ function setup(mode: 'list' | 'movements' = 'list') {
       } } },
       provideHttpClient(),
       provideHttpClientTesting(),
-      { provide: AuthService, useValue: { currentEmployee: () => ({ roles: [{ role: 'SUPER_ADMIN', warehouseId: null }], globalCapabilities: [] }) } },
+      { provide: AuthService, useValue: { currentEmployee: () => ({ roles: scoped ? ['hyd', 'blr'].map(warehouseId => ({ role: 'AUDITOR', warehouseId })) : [{ role: 'SUPER_ADMIN', warehouseId: null }], globalCapabilities: [] }) } },
     ],
   });
   const http = TestBed.inject(HttpTestingController);
@@ -50,6 +50,42 @@ function flushBalances(http: HttpTestingController, rows: unknown[], page = 0, t
 }
 
 describe('InventoryPageComponent', () => {
+  it('switches assigned warehouses without retaining the previous stock', async () => {
+    const { http, fixture } = setup('list', true);
+    flushWarehouses(http, ['blr', 'hyd']);
+    for (const [id, qty] of [['hyd', '58'], ['blr', '29'], ['hyd', '58']]) {
+      await fixture.whenStable();
+      const select: HTMLSelectElement = fixture.nativeElement.querySelector('select');
+      if (fixture.componentInstance.selected() !== id) {
+        select.value = id;
+        select.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+      }
+      expect(select.value).toBe(id);
+      const request = http.expectOne(r => r.url === '/api/inventory/balances');
+      expect(request.request.params.get('warehouseId')).toBe(id);
+      expect(fixture.componentInstance.page()).toBeNull();
+      const row = { ...balance(id, 'p', 'Cable', 'SKU', 'PCS'), warehouseId: id,
+        sellableQuantity: qty, physicalQuantity: qty, availableQuantity: qty };
+      request.flush(JSON.stringify({ content: [row], page: 0, size: 25, totalElements: 1, totalPages: 1 }));
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('tbody').textContent).toContain(qty + ' PCS');
+    }
+    http.verify();
+  });
+  it('cancels obsolete loads and rejects rows from another warehouse', async () => {
+    const { http, fixture } = setup('list', true);
+    flushWarehouses(http, ['hyd', 'blr']);
+    const first = http.expectOne(r => r.params.get('warehouseId') === 'hyd');
+    fixture.componentInstance.selectWarehouse('blr');
+    expect(first.cancelled).toBe(true);
+    flushBalances(http, [balance('a', 'p', 'Wrong warehouse', 'sku', 'PCS')]);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).not.toContain('Wrong warehouse');
+    expect(fixture.nativeElement.textContent).toContain('did not match');
+    http.verify();
+  });
+
   it('renders server-enriched product labels and units without product requests and preserves exact authorized valuation', async () => {
     const { http, fixture } = setup();
     flushWarehouses(http);
@@ -112,7 +148,7 @@ describe('InventoryPageComponent', () => {
 
     fixture.componentInstance.selectWarehouse('wh-2');
     http.expectOne(request => request.url === '/api/inventory/balances' && request.params.get('warehouseId') === 'wh-2' && request.params.get('page') === '0')
-      .flush(JSON.stringify({ content: [balance('map-4', 'product-3', 'Warehouse product', 'SKU-3', 'KG')], page: 0, size: 25, totalElements: 1, totalPages: 1 }));
+      .flush(JSON.stringify({ content: [{ ...balance('map-4', 'product-3', 'Warehouse product', 'SKU-3', 'KG'), warehouseId: 'wh-2' }], page: 0, size: 25, totalElements: 1, totalPages: 1 }));
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('Warehouse product · SKU-3');
     expect(fixture.nativeElement.textContent).not.toContain('Second page product');

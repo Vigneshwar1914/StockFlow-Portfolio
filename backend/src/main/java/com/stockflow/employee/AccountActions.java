@@ -1,6 +1,7 @@
 package com.stockflow.employee;
 
 import com.stockflow.auth.AuthenticationSessionService;
+import com.stockflow.auth.RecruiterAccessPolicy;
 import com.stockflow.auth.RefreshTokenSecrets;
 import com.stockflow.auth.SessionRevocationReason;
 import com.stockflow.platform.audit.SecurityAuditService;
@@ -39,10 +40,12 @@ class AccountActions {
     private final AccountMail mail;
     private final Clock clock;
     private final SecurityAuditService audit;
+    private final RecruiterAccessPolicy recruiterAccess;
 
     AccountActions(JdbcClient jdbc, EmployeeRepository employees, EmployeeCredentialWriter credentials,
                    PasswordHashingService passwords, AuthenticationSessionService sessions, RefreshTokenSecrets secrets,
-                   AccountMail mail, Clock clock, EmployeeAccessStore access, SecurityAuditService audit) {
+                   AccountMail mail, Clock clock, EmployeeAccessStore access, SecurityAuditService audit,
+                   RecruiterAccessPolicy recruiterAccess) {
         this.jdbc = jdbc;
         this.employees = employees;
         this.credentials = credentials;
@@ -53,6 +56,7 @@ class AccountActions {
         this.mail = mail;
         this.clock = clock;
         this.audit = audit;
+        this.recruiterAccess = recruiterAccess;
     }
 
     void issue(String email, Purpose purpose) {
@@ -60,6 +64,7 @@ class AccountActions {
         var owner = jdbc.sql("SELECT id FROM employees WHERE email=?").param(EmployeeCanonicalizer.email(email))
                 .query(byte[].class).optional();
         if (owner.isEmpty()) return;
+        if (recruiterAccess.isConfiguredRecruiter(EmployeeAccessStore.uuid(owner.get()))) return;
         Employee employee = lock(owner.get());
         if (!employee.getEmail().equals(EmployeeCanonicalizer.email(email)) || !eligible(employee, purpose)) return;
         var previous = jdbc.sql("""
@@ -95,6 +100,7 @@ class AccountActions {
     void consume(byte[] hash, Purpose purpose, String encoded) {
         var owner = jdbc.sql("SELECT employee_id FROM account_action_tokens WHERE token_hash=? AND purpose=?")
                 .params(hash, purpose.name()).query(byte[].class).optional().orElseThrow(AccountActions::invalid);
+        if (recruiterAccess.isConfiguredRecruiter(EmployeeAccessStore.uuid(owner))) throw invalid();
         Employee employee = lock(owner);
         if (!eligible(employee, purpose)) throw invalid();
         int consumed = jdbc.sql("""
@@ -122,6 +128,7 @@ class AccountActions {
             sessionId = UUID.fromString(jwt.getClaimAsString("sid"));
             version = jwt.getClaim("authorization_version");
         } catch (RuntimeException malformed) { throw invalid(); }
+        if (recruiterAccess.isConfiguredRecruiter(employeeId)) throw invalid();
         Employee employee = lock(bytes(employeeId));
         if (version == null || !sessions.isCurrentForUpdate(sessionId, employeeId, version)
                 || !passwords.matches(current, credentials.usableHash(employeeId))) throw invalid();

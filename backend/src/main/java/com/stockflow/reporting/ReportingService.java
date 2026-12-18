@@ -15,7 +15,6 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.*;
 
 /** Small synchronous dashboard and report projections over existing business records. */
@@ -61,7 +60,7 @@ public class ReportingService {
         long total=countAlerts(warehouse);return new AlertPage(rows,page,size,total,(int)Math.ceil((double)total/size));
     }
 
-    public ReportPage report(Jwt p,String name,Filter f,int page,int size){validatePage(page,size);Filter filter=f==null?new Filter(null,null,null,null,null):f;dateRange(filter.from(),filter.to());boolean costs=authorizeReport(p,name,filter.warehouseId());Query q=query(name,filter,costs);long total=jdbc.queryForObject("SELECT COUNT(*) FROM ("+q.sql+") report_count",Long.class,q.args.toArray());List<Map<String,String>> rows=rows(q.sql+" ORDER BY "+reportOrdering(name)+" LIMIT ? OFFSET ?",append(q.args,size,Math.multiplyExact(size,page)));return new ReportPage(name,q.headers,rows,page,size,total,(int)Math.ceil((double)total/size));}
+    public ReportPage report(Jwt p,String name,Filter f,int page,int size){validatePage(page,size);Filter filter=f==null?new Filter(null,null,null,null,null):f;dateRange(filter.from(),filter.to());boolean costs=authorizeReport(p,name,filter.warehouseId());Query q=query(name,filter,costs);long total=jdbc.queryForObject("SELECT COUNT(*) FROM ("+q.sql+") report_count",Long.class,q.args.toArray());List<Map<String,String>> rows=rows(q.sql+" ORDER BY "+reportOrdering(name)+" LIMIT ? OFFSET ?",append(q.args,size,Math.multiplyExact(size,page)));return new ReportPage(title(name),q.headers,rows,page,size,total,(int)Math.ceil((double)total/size));}
 
     public ExportFile export(Jwt p,String name,Filter f,String format){
         Filter filter=f==null?new Filter(null,null,null,null,null):f;
@@ -72,25 +71,32 @@ public class ReportingService {
         if(total>MAX_EXPORT_ROWS)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Exports are limited to 1,000 rows; apply filters to reduce the matching results.");
         List<Map<String,String>> data=rows(q.sql+" ORDER BY "+reportOrdering(name)+" LIMIT ?",append(q.args,MAX_EXPORT_ROWS));
         List<List<String>> body=data.stream().map(row->q.headers.stream().map(row::get).toList()).toList();
-        ReportFileWriter.Metadata metadata=new ReportFileWriter.Metadata(title(name),"Organization: "+organizationName()+" · "+filterDescription(filter),total,java.time.Instant.now(),organizationTimeZone());
+        ReportFileWriter.Metadata metadata=new ReportFileWriter.Metadata(title(name),"Organization: "+organizationName()+" · "+filterDescription(p,filter),total,java.time.Instant.now(),organizationTimeZone());
         String type=format==null?"":format.toLowerCase(Locale.ROOT);
         if(type.equals("pdf"))return new ExportFile(normalize(name)+".pdf","application/pdf",ReportFileWriter.pdf(metadata,q.headers,body));
         if(type.equals("xlsx"))return new ExportFile(normalize(name)+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ReportFileWriter.xlsx(metadata,q.headers,body));
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"format must be pdf or xlsx.");
     }
 
-    private static String filterDescription(Filter filter){
+    private String filterDescription(Jwt principal,Filter filter){
         List<String> applied=new ArrayList<>();
-        applied.add(filter.warehouseId()==null?"Organization-wide authorized scope":"Warehouse ID: "+filter.warehouseId());
-        if(filter.productId()!=null)applied.add("Product ID: "+filter.productId());
+        applied.add(filter.warehouseId()==null?"Organization-wide authorized scope":"Warehouse: "+warehouseLabel(principal,filter.warehouseId()));
+        if(filter.productId()!=null)applied.add("Product: "+productLabel(filter.productId(),filter.warehouseId()));
         if(filter.from()!=null)applied.add("From: "+filter.from());
         if(filter.to()!=null)applied.add("To: "+filter.to());
         if(filter.status()!=null&&!filter.status().isBlank())applied.add("Status: "+filter.status().strip().toUpperCase(Locale.ROOT));
         return String.join(" · ",applied);
     }
+    private String warehouseLabel(Jwt principal,UUID id){
+        if(!auth.canReadWarehouse(principal,id))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Report not found.");
+        return jdbc.queryForObject("SELECT CONCAT(warehouse_code,' · ',name) FROM warehouses WHERE id=?",String.class,b(id));
+    }
+    private String productLabel(UUID id,UUID warehouseId){
+        List<String> labels=jdbc.query("SELECT CONCAT(p.sku,' · ',p.product_name) FROM products p WHERE p.id=? AND EXISTS (SELECT 1 FROM product_warehouse_mappings m WHERE m.product_id=p.id AND (? IS NULL OR m.warehouse_id=?))",(r,n)->r.getString(1),b(id),b(warehouseId),b(warehouseId));
+        return labels.stream().findFirst().orElse("Selected product");
+    }
     private ZoneId organizationTimeZone(){
-        return jdbc.query("SELECT time_zone FROM organization_settings WHERE singleton_id=1",(r,n)->r.getString(1))
-                .stream().filter(zone->zone!=null&&!zone.isBlank()).map(ZoneId::of).findFirst().orElse(ZoneOffset.UTC);
+        return ZoneId.of("Asia/Kolkata");
     }
     private String organizationName(){
         return jdbc.query("SELECT organization_name FROM organization_settings WHERE singleton_id=1",(r,n)->r.getString(1))
@@ -128,7 +134,7 @@ public class ReportingService {
     private List<Map<String,String>> rows(String sql,List<Object> args){return jdbc.query(sql,(r,n)->{var md=r.getMetaData();Map<String,String> row=new LinkedHashMap<>();for(int i=1;i<=md.getColumnCount();i++){Object v=r.getObject(i);String value=v instanceof byte[] bytes?uuid(bytes).toString():v instanceof Timestamp t?t.toInstant().toString():String.valueOf(v);row.put(md.getColumnLabel(i),v==null?null:value);}return row;},args.toArray());}
     private static List<Object> append(List<Object> args,Object...tail){List<Object> all=new ArrayList<>(args);all.addAll(Arrays.asList(tail));return all;}
     private static String reportOrdering(String name){return normalize(name).equals("stock-movements")?"s.occurred_at ASC,s.id ASC":"1";}
-    private static String normalize(String name){return name==null?"":name.strip().toLowerCase(Locale.ROOT).replace('_','-');}private static String title(String name){return Arrays.stream(normalize(name).split("-")).map(s->s.isEmpty()?s:Character.toUpperCase(s.charAt(0))+s.substring(1)).reduce((a,b)->a+" "+b).orElse("Report");}
+    private static String normalize(String name){return name==null?"":name.strip().toLowerCase(Locale.ROOT).replace('_','-');}private static String title(String name){return switch(normalize(name)){case "inventory-stock"->"Inventory Stock Report";case "inventory-valuation"->"Inventory Valuation Report";case "low-stock"->"Low Stock Report";case "stock-movements"->"Stock Movement Report";case "purchases"->"Purchase Report";case "sales"->"Sales Report";case "warehouse-transfers"->"Warehouse Transfer Report";case "stock-adjustments"->"Stock Adjustment Report";default->"Report";};}
     private static void validatePage(int page,int size){if(page<0||page>100000||size<1||size>MAX_PAGE)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"page must be between 0 and 100000 and size between 1 and 100.");}
     private static void dateRange(LocalDate from,LocalDate to){if(from!=null&&to!=null&&from.isAfter(to))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"from must be on or before to.");}
     private static byte[] b(UUID id){return id==null?null:ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();}private static UUID uuid(byte[] b){if(b==null)return null;ByteBuffer x=ByteBuffer.wrap(b);return new UUID(x.getLong(),x.getLong());}

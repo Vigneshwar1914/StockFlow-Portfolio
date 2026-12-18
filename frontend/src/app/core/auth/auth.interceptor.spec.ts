@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { AuthService } from './auth.service';
 import { AUTH_RETRIED, authInterceptor } from './auth.interceptor';
 import { ToastService } from '../ui/toast.service';
+import { UserActivitySignal } from './user-activity.signal';
 
 describe('authInterceptor', () => {
   let http: HttpTestingController;
@@ -45,5 +46,23 @@ describe('authInterceptor', () => {
     expect(retry.request.context.get(AUTH_RETRIED)).toBe(true);
     retry.flush({ activeProducts: 0 });
     expect(await result).toEqual({ activeProducts: 0 });
+  });
+
+  it('does not mark an API request as user activity without a recent interaction', async () => {
+    const result = new Promise((resolve, reject) => TestBed.inject(HttpClient).get('/api/dashboard').subscribe({ next: resolve, error: reject }));
+    const request = http.expectOne('/api/dashboard');
+    expect(request.request.headers.has('X-StockFlow-User-Activity')).toBe(false);
+    request.flush({ activeProducts: 0 });
+    await result;
+  });
+
+  it('marks API requests after recent keyboard interaction', async () => {
+    TestBed.inject(UserActivitySignal);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    const result = new Promise((resolve, reject) => TestBed.inject(HttpClient).get('/api/dashboard').subscribe({ next: resolve, error: reject }));
+    const request = http.expectOne('/api/dashboard');
+    expect(request.request.headers.get('X-StockFlow-User-Activity')).toBe('true');
+    request.flush({ activeProducts: 0 });
+    await result;
   });
 });

@@ -18,10 +18,12 @@ public class EmployeeAuthenticationService {
     private final DummyPasswordHash dummyHash;
     private final AuthenticationSessionService sessions;
     private final JwtKeyConfiguration.AccessTokenIssuer accessTokens;
+    private final RecruiterAccessPolicy recruiterAccess;
 
     public EmployeeAuthenticationService(IpLoginRateLimiter ipLimiter, EmployeeLoginLookup employees,
             LoginThrottleService throttles, PasswordHashingService passwords, DummyPasswordHash dummyHash,
-            AuthenticationSessionService sessions, JwtKeyConfiguration.AccessTokenIssuer accessTokens) {
+            AuthenticationSessionService sessions, JwtKeyConfiguration.AccessTokenIssuer accessTokens,
+            RecruiterAccessPolicy recruiterAccess) {
         this.ipLimiter = ipLimiter;
         this.employees = employees;
         this.throttles = throttles;
@@ -29,6 +31,7 @@ public class EmployeeAuthenticationService {
         this.dummyHash = dummyHash;
         this.sessions = sessions;
         this.accessTokens = accessTokens;
+        this.recruiterAccess = recruiterAccess;
     }
 
     public IssuedAuthentication authenticate(String email, String rawPassword, HttpServletRequest request) {
@@ -39,20 +42,25 @@ public class EmployeeAuthenticationService {
         }
         String normalizedEmail = email.strip().toLowerCase(Locale.ROOT);
         EmployeeLoginLookup.LoginCandidate employee = employees.findByNormalizedEmail(normalizedEmail);
+        boolean recruiter = employee != null && recruiterAccess.isConfiguredRecruiter(employee.employeeId());
+        if (recruiter && !recruiterAccess.accessPermitted(employee.employeeId())) {
+            dummyHash.matches(rawPassword, passwords);
+            throw new InvalidAuthenticationException();
+        }
         if (employee == null || !employee.eligible()) {
             dummyHash.matches(rawPassword, passwords);
             throw new InvalidAuthenticationException();
         }
 
-        if (throttles.remainingRestriction(employee.employeeId()).isPresent()) {
+        if (!recruiter && throttles.remainingRestriction(employee.employeeId()).isPresent()) {
             dummyHash.matches(rawPassword, passwords);
             throw new InvalidAuthenticationException();
         }
         if (!passwords.matches(rawPassword, employee.passwordHash())) {
-            throttles.recordFailure(employee.employeeId());
+            if (!recruiter) throttles.recordFailure(employee.employeeId());
             throw new InvalidAuthenticationException();
         }
-        if (!throttles.clearAfterSuccessfulLogin(employee.employeeId())) {
+        if (!recruiter && !throttles.clearAfterSuccessfulLogin(employee.employeeId())) {
             throw new InvalidAuthenticationException();
         }
 

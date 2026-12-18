@@ -21,16 +21,24 @@ class AuthenticationSessionStore {
     static final Duration ABSOLUTE_LIFETIME = Duration.ofHours(8);
     static final Duration IDLE_TIMEOUT = Duration.ofMinutes(30);
     static final int MAX_SESSIONS = 3;
+    private static final int CLEANUP_SESSION_LIMIT = 25;
     private static final int CLEANUP_TOKEN_LIMIT = 100;
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final SecurityAuditService audit;
+    private final RecruiterAccessPolicy recruiterAccess;
 
     @org.springframework.beans.factory.annotation.Autowired
-    AuthenticationSessionStore(JdbcTemplate jdbc, Clock clock, SecurityAuditService audit) {
+    AuthenticationSessionStore(JdbcTemplate jdbc, Clock clock, SecurityAuditService audit,
+                               RecruiterAccessPolicy recruiterAccess) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.audit = audit;
+        this.recruiterAccess = recruiterAccess;
+    }
+
+    AuthenticationSessionStore(JdbcTemplate jdbc, Clock clock, SecurityAuditService audit) {
+        this(jdbc, clock, audit, RecruiterAccessPolicy.disabled(jdbc));
     }
 
     AuthenticationSessionStore(JdbcTemplate jdbc, Clock clock) {
@@ -45,14 +53,15 @@ class AuthenticationSessionStore {
         if (currentVersion == null || currentVersion != authVersion) throw new InvalidAuthenticationException();
 
         Instant now = clock.instant();
-        Timestamp idleCutoff = Timestamp.from(now.minus(IDLE_TIMEOUT));
+        RecruiterAccessPolicy.SessionLimits limits = recruiterAccess.sessionLimits(employeeId);
+        Timestamp idleCutoff = Timestamp.from(now.minus(limits.idleTimeout()));
         List<byte[]> activeSessions = jdbc.queryForList("SELECT id FROM authentication_sessions "
                         + "WHERE employee_id = ? AND revoked_at IS NULL AND absolute_expires_at > ? "
                         + "AND last_activity_at > ? LIMIT ? FOR UPDATE", byte[].class,
-                employeeBytes, Timestamp.from(now), idleCutoff, MAX_SESSIONS);
-        if (activeSessions.size() == MAX_SESSIONS) throw new SessionLimitExceededException(MAX_SESSIONS);
+                employeeBytes, Timestamp.from(now), idleCutoff, limits.maximumSessions());
+        if (activeSessions.size() >= limits.maximumSessions()) throw new SessionLimitExceededException(limits.maximumSessions());
 
-        Instant expires = now.plus(ABSOLUTE_LIFETIME);
+        Instant expires = now.plus(limits.absoluteLifetime());
         jdbc.update("INSERT INTO authentication_sessions (id, employee_id, authorization_version, created_at, "
                         + "last_activity_at, absolute_expires_at, version) VALUES (?, ?, ?, ?, ?, ?, 0)",
                 LoginThrottleService.bytes(sessionId), employeeBytes, authVersion, Timestamp.from(now), Timestamp.from(now),
@@ -81,16 +90,15 @@ class AuthenticationSessionStore {
     @Transactional
     boolean recordReauthentication(UUID sessionId, UUID employeeId, long authVersion) {
         byte[] employee = LoginThrottleService.bytes(employeeId);
-        Long currentVersion = jdbc.query("SELECT authorization_version FROM employees WHERE id=? "
-                        + "AND lifecycle_status='ACTIVE' AND account_locked=FALSE FOR UPDATE",
-                rs -> rs.next() ? rs.getLong(1) : null, employee);
+        Long currentVersion = lockEligibleEmployee(employee);
         Instant now = clock.instant();
         if (currentVersion == null || currentVersion != authVersion) return false;
+        Duration idleTimeout = recruiterAccess.sessionLimits(employeeId).idleTimeout();
         int updated = jdbc.update("UPDATE authentication_sessions SET last_reauthenticated_at=?, version=version+1 "
                         + "WHERE id=? AND employee_id=? AND authorization_version=? AND revoked_at IS NULL "
                         + "AND absolute_expires_at>? AND last_activity_at>?",
                 Timestamp.from(now), LoginThrottleService.bytes(sessionId), employee, authVersion, Timestamp.from(now),
-                Timestamp.from(now.minus(IDLE_TIMEOUT)));
+                Timestamp.from(now.minus(idleTimeout)));
         if (updated == 1) audit.record(SecurityAuditService.Event.REAUTH_SUCCESS, SecurityAuditService.Outcome.SUCCEEDED,
                 employeeId, employeeId, sessionId);
         return updated == 1;
@@ -99,6 +107,8 @@ class AuthenticationSessionStore {
     @Transactional(readOnly = true)
     boolean isRecentlyAuthenticated(UUID sessionId, UUID employeeId, long authVersion, Duration maximumAge) {
         Instant now = clock.instant();
+        if (!recruiterAccess.accessPermitted(employeeId)) return false;
+        Duration idleTimeout = recruiterAccess.sessionLimits(employeeId).idleTimeout();
         return jdbc.query("SELECT s.id FROM authentication_sessions s JOIN employees e ON e.id=s.employee_id "
                         + "WHERE s.id=? AND s.employee_id=? AND s.authorization_version=? AND e.authorization_version=? "
                         + "AND s.revoked_at IS NULL AND s.absolute_expires_at>? AND s.last_activity_at>? "
@@ -106,11 +116,13 @@ class AuthenticationSessionStore {
                         + "AND e.lifecycle_status='ACTIVE' AND e.account_locked=FALSE",
                 (org.springframework.jdbc.core.ResultSetExtractor<Boolean>) rs -> rs.next(),
                 LoginThrottleService.bytes(sessionId), LoginThrottleService.bytes(employeeId), authVersion, authVersion,
-                Timestamp.from(now), Timestamp.from(now.minus(IDLE_TIMEOUT)), Timestamp.from(now.minus(maximumAge)),
+                Timestamp.from(now), Timestamp.from(now.minus(idleTimeout)), Timestamp.from(now.minus(maximumAge)),
                 Timestamp.from(now));
     }
 
     private boolean isCurrent(UUID sessionId, UUID employeeId, long authVersion, Instant now, String lockClause) {
+        if (!recruiterAccess.accessPermitted(employeeId)) return false;
+        Duration idleTimeout = recruiterAccess.sessionLimits(employeeId).idleTimeout();
         return jdbc.query("SELECT s.id FROM authentication_sessions s "
                         + "JOIN employees e ON e.id = s.employee_id WHERE s.id = ? AND s.employee_id = ? "
                         + "AND s.revoked_at IS NULL AND s.absolute_expires_at > ? AND s.last_activity_at > ? "
@@ -118,12 +130,13 @@ class AuthenticationSessionStore {
                         + "AND e.lifecycle_status = 'ACTIVE' AND e.account_locked = FALSE" + lockClause,
                 (org.springframework.jdbc.core.ResultSetExtractor<Boolean>) rs -> rs.next(),
                 LoginThrottleService.bytes(sessionId), LoginThrottleService.bytes(employeeId), Timestamp.from(now),
-                Timestamp.from(now.minus(IDLE_TIMEOUT)), authVersion, authVersion);
+                Timestamp.from(now.minus(idleTimeout)), authVersion, authVersion);
     }
 
     @Transactional(readOnly = true)
     List<SessionSummary> listOwnSessions(SessionActor actor) {
         Instant now = clock.instant();
+        Duration idleTimeout = recruiterAccess.sessionLimits(actor.employeeId()).idleTimeout();
         if (!isCurrent(actor.sessionId(), actor.employeeId(), actor.authorizationVersion(), now)) {
             throw new InvalidAuthenticationException();
         }
@@ -135,7 +148,7 @@ class AuthenticationSessionStore {
                     return new SessionSummary(id, rs.getTimestamp(2).toInstant(), rs.getTimestamp(3).toInstant(),
                             rs.getTimestamp(4).toInstant(), id.equals(actor.sessionId()));
                 }, LoginThrottleService.bytes(actor.employeeId()), actor.authorizationVersion(), Timestamp.from(now),
-                Timestamp.from(now.minus(IDLE_TIMEOUT)));
+                Timestamp.from(now.minus(idleTimeout)));
     }
 
     @Transactional
@@ -146,10 +159,30 @@ class AuthenticationSessionStore {
         byte[] session = LoginThrottleService.bytes(sessionId);
         if (!lockOwnedSession(employee, session)) return false;
         Instant now = clock.instant();
+        Duration idleTimeout = recruiterAccess.sessionLimits(employeeId).idleTimeout();
         return jdbc.update("UPDATE authentication_sessions SET last_activity_at = GREATEST(last_activity_at, ?) "
                         + "WHERE id = ? AND employee_id = ? AND revoked_at IS NULL AND authorization_version = ? "
                         + "AND absolute_expires_at > ? AND last_activity_at > ?", Timestamp.from(now), session, employee,
-                authorizationVersion, Timestamp.from(now), Timestamp.from(now.minus(IDLE_TIMEOUT))) == 1;
+                authorizationVersion, Timestamp.from(now), Timestamp.from(now.minus(idleTimeout))) == 1;
+    }
+
+    @Transactional
+    boolean recordRecruiterBusinessActivity(UUID sessionId, UUID employeeId, long authorizationVersion) {
+        // Match refresh and revocation lock order. Concurrent page requests must not
+        // upgrade shared locks acquired by a joined employee/session UPDATE.
+        byte[] employee = LoginThrottleService.bytes(employeeId);
+        Long currentVersion = lockEligibleEmployee(employee);
+        if (currentVersion == null || currentVersion != authorizationVersion) return false;
+        byte[] session = LoginThrottleService.bytes(sessionId);
+        if (!lockOwnedSession(employee, session)) return false;
+        Instant now = clock.instant();
+        Duration idleTimeout = recruiterAccess.sessionLimits(employeeId).idleTimeout();
+        return jdbc.update("UPDATE authentication_sessions SET last_activity_at = GREATEST(last_activity_at, ?) "
+                        + "WHERE id = ? AND employee_id = ? AND authorization_version = ? "
+                        + "AND revoked_at IS NULL AND absolute_expires_at > ? AND last_activity_at > ? "
+                        + "AND last_activity_at <= ?",
+                Timestamp.from(now), session, employee, authorizationVersion, Timestamp.from(now),
+                Timestamp.from(now.minus(idleTimeout)), Timestamp.from(now.minus(Duration.ofMinutes(1)))) == 1;
     }
 
     @Transactional
@@ -158,13 +191,14 @@ class AuthenticationSessionStore {
         Long currentVersion = lockEligibleEmployee(employee);
         if (currentVersion == null || currentVersion != actor.authorizationVersion()) return;
         byte[] currentSession = LoginThrottleService.bytes(actor.sessionId());
+        Duration idleTimeout = recruiterAccess.sessionLimits(actor.employeeId()).idleTimeout();
         boolean found = jdbc.query("SELECT absolute_expires_at, last_activity_at FROM authentication_sessions "
                         + "WHERE id = ? AND employee_id = ? AND authorization_version = ? AND revoked_at IS NULL FOR UPDATE",
                 rs -> {
                     if (!rs.next()) return false;
                     Instant now = clock.instant();
                     return rs.getTimestamp(1).toInstant().isAfter(now)
-                            && rs.getTimestamp(2).toInstant().isAfter(now.minus(IDLE_TIMEOUT));
+                            && rs.getTimestamp(2).toInstant().isAfter(now.minus(idleTimeout));
                 }, currentSession, employee, actor.authorizationVersion());
         if (!found) return;
         Instant now = clock.instant();
@@ -227,6 +261,7 @@ class AuthenticationSessionStore {
                         rs.getTimestamp(3) == null ? null : rs.getTimestamp(3).toInstant()) : null,
                 presentedHash, LoginThrottleService.bytes(reference.sessionId()));
         Instant now = clock.instant();
+        Duration idleTimeout = recruiterAccess.sessionLimits(session.employeeId()).idleTimeout();
         if (token == null || session.revokedAt() != null) return failedRefresh(reference);
         if (token.consumedAt() != null) {
             if (revoke(session.sessionId(), session.employeeId(), now, SessionRevocationReason.REFRESH_REUSE) > 0) {
@@ -238,7 +273,7 @@ class AuthenticationSessionStore {
             return RefreshRotation.reused();
         }
         if (!token.expiresAt().isAfter(now) || !session.absoluteExpiresAt().isAfter(now)
-                || !session.lastActivityAt().isAfter(now.minus(IDLE_TIMEOUT))) return failedRefresh(reference);
+                || !session.lastActivityAt().isAfter(now.minus(idleTimeout))) return failedRefresh(reference);
 
         if (session.authorizationVersion() != employeeAuthorizationVersion) return failedRefresh(reference);
 
@@ -262,30 +297,47 @@ class AuthenticationSessionStore {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     int purgeExpiredBatch() {
-        byte[] session = jdbc.query("SELECT s.id FROM authentication_sessions s WHERE s.absolute_expires_at <= ? "
-                        + "AND (s.revoked_at IS NULL OR EXISTS (SELECT 1 FROM refresh_tokens t WHERE t.session_id = s.id)) "
-                        + "ORDER BY s.absolute_expires_at, s.id LIMIT 1 FOR UPDATE SKIP LOCKED",
-                rs -> rs.next() ? rs.getBytes(1) : null, Timestamp.from(clock.instant()));
-        if (session == null) return 0;
-
         int removed = 0;
-        for (int attempt = 0; attempt < CLEANUP_TOKEN_LIMIT; attempt++) {
-            // Delete from the oldest end of the chain so V7's same-family foreign key remains valid.
-            byte[] head = jdbc.query("SELECT t.id FROM refresh_tokens t WHERE t.session_id = ? AND NOT EXISTS "
-                            + "(SELECT 1 FROM refresh_tokens predecessor WHERE predecessor.session_id = t.session_id "
-                            + "AND predecessor.replaced_by = t.id) LIMIT 1",
-                    rs -> rs.next() ? rs.getBytes(1) : null, session);
-            if (head == null) break;
-            removed += jdbc.update("DELETE FROM refresh_tokens WHERE id = ? AND session_id = ?", head, session);
+        int processedSessions = 0;
+        byte[] recruiter = recruiterAccess.recruiterEmployeeId() == null
+                ? null : LoginThrottleService.bytes(recruiterAccess.recruiterEmployeeId());
+        while (processedSessions < CLEANUP_SESSION_LIMIT && removed < CLEANUP_TOKEN_LIMIT) {
+            byte[] session = jdbc.query("SELECT s.id FROM authentication_sessions s "
+                            + "WHERE s.absolute_expires_at <= ? AND (s.revoked_at IS NULL OR EXISTS "
+                            + "(SELECT 1 FROM refresh_tokens t WHERE t.session_id = s.id) OR s.employee_id = ?) "
+                            + "ORDER BY s.absolute_expires_at, s.id "
+                            + "LIMIT 1 FOR UPDATE SKIP LOCKED",
+                    rs -> rs.next() ? rs.getBytes(1) : null, Timestamp.from(clock.instant()), recruiter);
+            if (session == null) break;
+            processedSessions++;
+
+            int tokensRemovedForSession = 0;
+            while (removed < CLEANUP_TOKEN_LIMIT) {
+                // Delete from the oldest end of the chain so V7's same-family foreign key remains valid.
+                byte[] head = jdbc.query("SELECT t.id FROM refresh_tokens t WHERE t.session_id = ? AND NOT EXISTS "
+                                + "(SELECT 1 FROM refresh_tokens predecessor WHERE predecessor.session_id = t.session_id "
+                                + "AND predecessor.replaced_by = t.id) LIMIT 1",
+                        rs -> rs.next() ? rs.getBytes(1) : null, session);
+                if (head == null) break;
+                int deleted = jdbc.update("DELETE FROM refresh_tokens WHERE id = ? AND session_id = ?", head, session);
+                removed += deleted;
+                tokensRemovedForSession += deleted;
+            }
+            int deletedSession = jdbc.update("DELETE FROM authentication_sessions WHERE id = ? "
+                    + "AND (revoked_at IS NULL OR employee_id = ?) "
+                    + "AND absolute_expires_at <= ? AND NOT EXISTS "
+                    + "(SELECT 1 FROM refresh_tokens WHERE session_id = ?)", session, recruiter,
+                    Timestamp.from(clock.instant()), session);
+            if (tokensRemovedForSession == 0 && deletedSession == 0) break;
+            if (removed >= CLEANUP_TOKEN_LIMIT && deletedSession == 0) break;
         }
-        jdbc.update("DELETE FROM authentication_sessions WHERE id = ? AND revoked_at IS NULL "
-                + "AND NOT EXISTS (SELECT 1 FROM refresh_tokens WHERE session_id = ?)", session, session);
         return removed;
     }
 
     private Long lockEligibleEmployee(byte[] employee) {
-        return jdbc.query("SELECT lifecycle_status, account_locked, authorization_version FROM employees WHERE id = ? FOR UPDATE",
+        Long version = jdbc.query("SELECT lifecycle_status, account_locked, authorization_version FROM employees WHERE id = ? FOR UPDATE",
                 rs -> rs.next() && "ACTIVE".equals(rs.getString(1)) && !rs.getBoolean(2) ? rs.getLong(3) : null, employee);
+        return version != null && recruiterAccess.accessPermitted(uuid(employee)) ? version : null;
     }
 
     private boolean lockOwnedSession(byte[] employee, byte[] session) {

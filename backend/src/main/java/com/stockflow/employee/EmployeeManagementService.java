@@ -2,6 +2,7 @@ package com.stockflow.employee;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.stockflow.auth.AuthenticationSessionService;
+import com.stockflow.auth.RecruiterAccessPolicy;
 import com.stockflow.auth.SessionRevocationReason;
 import com.stockflow.platform.audit.SecurityAuditService;
 import com.stockflow.warehouse.WarehouseService;
@@ -37,10 +38,11 @@ public class EmployeeManagementService {
     private final AccountLifecycle accounts;
     private final SecurityAuditService audit;
     private final WarehouseService warehouses;
+    private final RecruiterAccessPolicy recruiterAccess;
 
     EmployeeManagementService(EmployeeRepository employees, EmployeeAccessStore access,
                               AuthenticationSessionService sessions, Validator validator, AccountLifecycle accounts,
-                              SecurityAuditService audit, WarehouseService warehouses) {
+                              SecurityAuditService audit, WarehouseService warehouses, RecruiterAccessPolicy recruiterAccess) {
         this.employees = employees;
         this.access = access;
         this.sessions = sessions;
@@ -48,6 +50,7 @@ public class EmployeeManagementService {
         this.accounts = accounts;
         this.audit = audit;
         this.warehouses = warehouses;
+        this.recruiterAccess = recruiterAccess;
     }
 
     public EmployeeDetails create(Jwt principal, CreateEmployee input) {
@@ -134,6 +137,9 @@ public class EmployeeManagementService {
         access.lockWarehouseAdministration();
         Employee employee = assignable(actor, employeeId);
         if (warehouse == null) throw new IllegalArgumentException("Warehouse is required.");
+        if (!recruiterAccess.allowsWarehouse(employeeId, warehouse)) {
+            throw conflict("The recruiter account may only be assigned to its configured synthetic warehouses.");
+        }
         if (!access.warehouseExists(warehouse)) throw notFound("Warehouse");
         if (access.activeWarehouseAssignment(employeeId, warehouse) != null) throw conflict("Warehouse assignment already exists.");
         UUID id = access.grantWarehouse(employeeId, warehouse, actor);
@@ -149,6 +155,10 @@ public class EmployeeManagementService {
         Employee employee = assignable(actor, employeeId);
         if (role == null || (role == Role.SUPER_ADMIN) != (warehouse == null)) {
             throw new IllegalArgumentException("Organization-wide roles require no warehouse and warehouse roles require one.");
+        }
+        if (recruiterAccess.isConfiguredRecruiter(employeeId)
+                && (role != Role.AUDITOR || !recruiterAccess.allowsWarehouse(employeeId, warehouse))) {
+            throw conflict("The recruiter account may receive only configured warehouse Auditor assignments.");
         }
         UUID scope = warehouse == null ? null : access.activeWarehouseAssignment(employeeId, warehouse);
         if (warehouse != null && scope == null) throw conflict("An active warehouse assignment is required.");

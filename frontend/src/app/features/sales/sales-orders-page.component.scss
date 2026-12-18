@@ -1,6 +1,9 @@
 :host {
   display: block;
 }
+.order-link { color: var(--sf-pine); font-weight: 600; text-decoration: none; }
+.order-link:hover { text-decoration: underline; }
+.order-link:focus-visible { outline: 2px solid var(--sf-pine); outline-offset: 2px; }
 .page {
   max-width: 1440px;
   margin: 0 auto;

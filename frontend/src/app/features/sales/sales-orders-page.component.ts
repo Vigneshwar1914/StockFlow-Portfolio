@@ -74,7 +74,7 @@ export class SalesOrdersPageComponent {
   readonly filterWarehouse = signal('');
   readonly dispatchResult = signal<Dispatch | null>(null);
   readonly searchLimitation =
-    'Sales order search is not available in this API. Filter by status or warehouse.';
+    'Use the filters below to review orders by warehouse and status.';
   readonly createForm = this.fb.group({
     customerId: [
       '',
@@ -499,7 +499,8 @@ export class SalesOrdersPageComponent {
     return warehouse ? `${warehouse.warehouseCode} · ${warehouse.name}` : 'Warehouse details unavailable';
   }
   customerLabel(id: string): string {
-    return this.customerNames()[id] ?? 'Customer details unavailable';
+    if (this.customerNames()[id]) return this.customerNames()[id];
+    return this.canLookupCustomers() ? 'Customer details unavailable' : 'Customer information restricted';
   }
   private loadWarehouseById(id: string): void {
     if (this.warehouses().some((warehouse) => warehouse.id === id)) return;

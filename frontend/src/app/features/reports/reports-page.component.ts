@@ -41,6 +41,7 @@ export class ReportsPageComponent {
   readonly canConfigureReports = computed(() => isGlobalSuperAdmin(this.employee()) || this.warehouseIds().length > 0);
   readonly warehouseId = signal('');
   readonly warehouses = signal<Warehouse[]>([]);
+  warehouseLabel(id: string): string { const warehouse=this.warehouses().find(row=>row.id===id);return warehouse?`${warehouse.warehouseCode} · ${warehouse.name}`:'Selected warehouse'; }
   readonly productOptions = signal<Product[]>([]);
   readonly productSearch = signal('');
   readonly productLoading = signal(false);

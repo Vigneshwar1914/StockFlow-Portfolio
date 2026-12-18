@@ -91,7 +91,7 @@
         <tbody>
           <tr *ngFor="let o of orders()">
             <td class="mono">
-              <a [routerLink]="['/sales-orders', o.id]">{{ o.orderNumber }}</a>
+              <a class="order-link" [routerLink]="['/sales-orders', o.id]">{{ o.orderNumber }}</a>
             </td>
             <td>{{ customerLabel(o.customerId) }}</td>
             <td>{{ warehouseLabel(o) }}</td>
@@ -102,7 +102,7 @@
               @if (canSeePrice()) { <app-money-amount [text]="formatMoney(o.orderTotal)" /> } @else { Restricted }
             </td>
             <td>{{ o.createdAt | date: 'mediumDate' }}</td>
-            <td><a [routerLink]="['/sales-orders', o.id]">Open</a></td>
+            <td><a class="order-link" [routerLink]="['/sales-orders', o.id]">Open</a></td>
           </tr>
         </tbody>
       </table>
@@ -135,10 +135,10 @@
       </div>
     </div>
     <div class="grid">
-      <label *ngIf="!customerLookupFailed(); else customerRetry"
+      <label for="sales-order-customer" *ngIf="!customerLookupFailed(); else customerRetry"
         >Customer
-        <input type="search" [value]="customerSearch()" (input)="searchCustomers($any($event.target).value)" placeholder="Search by customer name or code" />
-        <select formControlName="customerId">
+        <input type="search" aria-label="Search active customers" [value]="customerSearch()" (input)="searchCustomers($any($event.target).value)" placeholder="Search by customer name or code" />
+        <select id="sales-order-customer" aria-label="Customer" formControlName="customerId">
           <option value="">Choose active customer</option>
           <option *ngFor="let c of customers()" [value]="c.id">
             {{ c.customerCode }} · {{ c.legalName }}
@@ -242,7 +242,7 @@
           <p class="eyebrow">{{ o.orderNumber }}</p>
           <h2>{{ statusLabel(o.status) }}</h2>
           <p class="muted">
-            Customer {{ customerLabel(o.customerId) }} · Warehouse {{ warehouseLabel(o) }} · Created
+            {{ customerLabel(o.customerId) }} · Warehouse {{ warehouseLabel(o) }} · Created
             {{ o.createdAt | date: 'medium' }}
           </p>
         </div>

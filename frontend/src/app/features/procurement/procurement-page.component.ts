@@ -7,7 +7,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
-import { authorizedWarehouseIds, canReadInventoryCosts, isGlobalSuperAdmin } from '../../core/auth/auth.models';
+import { authorizedWarehouseIds, canReadInventoryCosts, canReadSuppliers, isGlobalSuperAdmin } from '../../core/auth/auth.models';
 import { SupplierApiService } from '../suppliers/supplier-api.service';
 import { SupplierOffer } from '../suppliers/supplier.models';
 import { WarehouseApiService, Warehouse } from '../warehouses/warehouse-api.service';
@@ -37,7 +37,9 @@ export class ProcurementPageComponent {
   readonly id = this.route.snapshot.paramMap.get('id');
   readonly mode = this.path.endsWith('new') ? 'create' : this.id ? 'detail' : 'list';
   readonly costs = computed(() => canReadInventoryCosts(this.auth.currentEmployee()));
+  readonly canFilterSuppliers = computed(() => canReadSuppliers(this.auth.currentEmployee()));
   readonly loading = signal(false); readonly saving = signal(false); readonly error = signal(''); readonly notice = signal('');
+  readonly warehouseLookupLoading = signal(false); readonly warehouseLookupError = signal('');
   private readonly completed = signal(false);
   readonly order = signal<PurchaseOrder | null>(null); readonly receipt = signal<GoodsReceipt | null>(null);
   readonly receiptOrder = signal<PurchaseOrder | null>(null);
@@ -76,7 +78,7 @@ export class ProcurementPageComponent {
   }
   searchSuppliers(value:string):void {this.supplierSearch.set(value);if(this.supplierSearchTimer)clearTimeout(this.supplierSearchTimer);this.supplierSearchVersion++;this.supplierLoading.set(true);this.supplierPage.set(0);this.supplierTotal.set(0);this.supplierLoadedCount.set(0);this.supplierSearchTimer=setTimeout(()=>this.loadSupplierOptions(),250);}
   loadSupplierOptions(page=0,append=false):void {const version=++this.supplierSearchVersion;this.supplierLoading.set(true);this.supplierSearchError.set('');this.suppliers.list({search:this.supplierSearch().trim()||undefined,lifecycleStatus:'ACTIVE',page,size:25}).subscribe({next:result=>{if(version!==this.supplierSearchVersion)return;const selected=this.suppliersList().find(supplier=>supplier.id===this.orderForm.controls.supplierId.value);const options=append?[...this.suppliersList(),...result.content.map(s=>({id:s.id,label:s.tradingName||s.legalName||s.supplierCode}))]:result.content.map(s=>({id:s.id,label:s.tradingName||s.legalName||s.supplierCode}));if(selected&&!options.some(supplier=>supplier.id===selected.id))options.push(selected);this.suppliersList.set([...new Map(options.map(supplier=>[supplier.id,supplier])).values()]);this.supplierPage.set(page);this.supplierTotal.set(result.totalElements);this.supplierLoadedCount.set(append?this.supplierLoadedCount()+result.content.length:result.content.length);this.supplierLoading.set(false);},error:()=>{if(version!==this.supplierSearchVersion)return;this.supplierLoading.set(false);this.supplierSearchError.set('Supplier choices could not be loaded. Retry the search.');}});}
-  private loadFilters():void { this.warehousesApi.listAll().subscribe({next:rows=>this.warehouses.set(rows),error:()=>undefined});if(this.section==='orders')this.suppliers.list({page:0,size:100}).subscribe({next:r=>this.suppliersList.set(r.content.map(s=>({id:s.id,label:s.tradingName||s.legalName||s.supplierCode}))),error:()=>undefined}); }
+  loadFilters():void { this.warehouseLookupLoading.set(true);this.warehouseLookupError.set('');this.warehousesApi.listAll().subscribe({next:rows=>{const employee=this.auth.currentEmployee();const ids=authorizedWarehouseIds(employee);this.warehouses.set(isGlobalSuperAdmin(employee)?rows:rows.filter(row=>ids.includes(row.id)));this.warehouseLookupLoading.set(false);},error:()=>{this.warehouseLookupError.set('Authorized warehouse choices could not be loaded. Check the connection and retry.');this.warehouseLookupLoading.set(false);}});if(this.section==='orders'&&this.canFilterSuppliers())this.suppliers.list({page:0,size:100}).subscribe({next:r=>this.suppliersList.set(r.content.map(s=>({id:s.id,label:s.tradingName||s.legalName||s.supplierCode}))),error:()=>undefined}); }
   supplierChanged(id: string): void { this.orderForm.controls.lines.clear(); this.orderForm.controls.lines.push(this.orderLine()); this.offers.set([]); if(!id)return; this.suppliers.offers({supplierId:id,status:'ACTIVE'}).subscribe({next:r=>this.offers.set(r.content),error:e=>this.fail(e,'Supplier offers could not be loaded.')}); }
   addOrderLine(): void { this.orderLines.push(this.orderLine()); }
   removeOrderLine(index:number):void { if(this.orderLines.length>1)this.orderLines.removeAt(index); }

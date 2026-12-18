@@ -1,11 +1,13 @@
 package com.stockflow.auth;
 
 import com.stockflow.employee.PasswordCredentialService;
+import com.stockflow.employee.EmployeeManagementService;
 import com.stockflow.platform.database.TestDatabaseGuard;
 import jakarta.mail.MessagingException;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,12 +24,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -48,6 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
@@ -57,12 +62,16 @@ import static org.mockito.Mockito.doThrow;
                 "management.server.address=127.0.0.1", "management.server.port=0"})
 @ActiveProfiles("test")
 @ContextConfiguration(initializers = TestDatabaseGuard.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import({AuthenticationApiHttpIT.ErrorDispatchProbeConfiguration.class,
         AuthenticationApiHttpIT.UnexpectedErrorController.class})
 class AuthenticationApiHttpIT {
     private static final KeyFiles KEYS = KeyFiles.create();
     private static final String PASSWORD = "valid unique HTTP integration phrase";
     private static final String BROWSER_ORIGIN = "https://localhost:4200";
+    private static final UUID RECRUITER_ID = UUID.randomUUID();
+    private static final UUID RECRUITER_WAREHOUSE_ONE = UUID.randomUUID();
+    private static final UUID RECRUITER_WAREHOUSE_TWO = UUID.randomUUID();
 
     @DynamicPropertySource
     static void jwtProperties(DynamicPropertyRegistry properties) {
@@ -73,6 +82,9 @@ class AuthenticationApiHttpIT {
         properties.add("stockflow.auth.jwt.issuer", () -> "https://stockflow.test");
         properties.add("stockflow.auth.jwt.audience", () -> "stockflow-http-it");
         properties.add("stockflow.auth.allowed-origins", () -> BROWSER_ORIGIN);
+        properties.add("stockflow.auth.recruiter.enabled", () -> "true");
+        properties.add("stockflow.auth.recruiter.employee-id", RECRUITER_ID::toString);
+        properties.add("stockflow.auth.recruiter.warehouse-ids", () -> RECRUITER_WAREHOUSE_ONE + "," + RECRUITER_WAREHOUSE_TWO);
     }
 
     @LocalServerPort int port;
@@ -80,6 +92,7 @@ class AuthenticationApiHttpIT {
     @MockitoBean(enforceOverride = true) JavaMailSenderImpl mailSender;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordCredentialService credentials;
+    @Autowired EmployeeManagementService employeeManagement;
     @Autowired JwtDecoder jwtDecoder;
     @Autowired JwtEncoder jwtEncoder;
     @Autowired RefreshTokenSecrets tokenSecrets;
@@ -88,6 +101,7 @@ class AuthenticationApiHttpIT {
     private final HttpClient client = HttpClient.newHttpClient();
     private UUID employeeId;
     private String email;
+    private String recruiterEmail;
     private String csrfToken;
     private String csrfCookie;
 
@@ -110,6 +124,23 @@ class AuthenticationApiHttpIT {
         csrfCookie = response.headers().allValues("Set-Cookie").stream()
                 .filter(value -> value.startsWith("XSRF-TOKEN="))
                 .findFirst().orElseThrow().split(";", 2)[0];
+    }
+
+    @AfterEach
+    void removeRecruiterFixture() {
+        jdbc.update("DELETE FROM global_grant_audit WHERE employee_id=? OR grant_id IN "
+                + "(SELECT id FROM employee_global_grants WHERE employee_id=?)", bytes(RECRUITER_ID), bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employee_global_grants WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM account_action_tokens WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employee_profile_preferences WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employee_login_throttles WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM refresh_tokens WHERE session_id IN (SELECT id FROM authentication_sessions WHERE employee_id=?)", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM authentication_sessions WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employee_role_assignments WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employee_warehouse_assignments WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employee_credentials WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM employees WHERE id=?", bytes(RECRUITER_ID));
+        jdbc.update("DELETE FROM warehouses WHERE id IN (?,?)", bytes(RECRUITER_WAREHOUSE_ONE), bytes(RECRUITER_WAREHOUSE_TWO));
     }
 
     @Test
@@ -204,6 +235,191 @@ class AuthenticationApiHttpIT {
         assertThat(authenticationSessionCount()).isEqualTo(AuthenticationSessionStore.MAX_SESSIONS);
         assertThat(errorDispatchProbe.errorDispatches()).isZero();
         for (String token : accessTokens) assertThat(currentEmployee(token).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void successfulAuthenticatedApiActivityRefreshesTheIdleTimestamp() throws Exception {
+        String token = accessToken(login());
+        UUID sessionId = UUID.fromString(jwtDecoder.decode(token).getClaimAsString("sid"));
+        jdbc.update("UPDATE authentication_sessions SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 2 MINUTE, "
+                        + "last_activity_at = CURRENT_TIMESTAMP(6) - INTERVAL 2 MINUTE WHERE id = ?",
+                bytes(sessionId));
+        Instant stale = jdbc.queryForObject("SELECT last_activity_at FROM authentication_sessions WHERE id = ?",
+                java.sql.Timestamp.class, bytes(sessionId)).toInstant();
+
+        assertThat(currentEmployee(token).statusCode()).isEqualTo(200);
+
+        Instant refreshed = jdbc.queryForObject("SELECT last_activity_at FROM authentication_sessions WHERE id = ?",
+                java.sql.Timestamp.class, bytes(sessionId)).toInstant();
+        assertThat(refreshed).isAfter(stale);
+    }
+
+    @Test
+    void recruiterIdleTimeoutRejectsExistingAccessAndRefresh() throws Exception {
+        createRecruiterFixture();
+        HttpResponse<String> login = login();
+        String access = accessToken(login);
+        String refresh = login.headers().allValues("Set-Cookie").stream()
+                .filter(value -> value.startsWith("stockflow_refresh="))
+                .findFirst().orElseThrow().split(";", 2)[0].substring("stockflow_refresh=".length());
+        UUID session = UUID.fromString(jwtDecoder.decode(access).getClaimAsString("sid"));
+        jdbc.update("UPDATE authentication_sessions SET created_at=CURRENT_TIMESTAMP(6)-INTERVAL 20 MINUTE, "
+                        + "last_activity_at=CURRENT_TIMESTAMP(6)-INTERVAL 20 MINUTE WHERE id=?", bytes(session));
+
+        assertThat(currentEmployee(access).statusCode()).isEqualTo(401);
+        assertThat(postRefresh(refresh).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void recruiterSessionCapIsTenAndSerializesConcurrentLogins() throws Exception {
+        createRecruiterFixture();
+        List<CompletableFuture<HttpResponse<String>>> attempts = new ArrayList<>();
+        for (int index = 0; index < 12; index++) attempts.add(postLoginAsync(PASSWORD));
+        CompletableFuture.allOf(attempts.toArray(CompletableFuture[]::new)).join();
+        List<Integer> statuses = attempts.stream().map(CompletableFuture::join).map(HttpResponse::statusCode).toList();
+
+        assertThat(statuses.stream().filter(status -> status == 200).count()).isEqualTo(10);
+        assertThat(statuses.stream().filter(status -> status == 409).count()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM authentication_sessions WHERE employee_id=?", Integer.class,
+                bytes(RECRUITER_ID))).isEqualTo(10);
+        assertThat(jdbc.queryForObject("SELECT MIN(TIMESTAMPDIFF(SECOND,created_at,absolute_expires_at)) "
+                + "FROM authentication_sessions WHERE employee_id=?", Integer.class, bytes(RECRUITER_ID))).isEqualTo(3600);
+    }
+
+    @Test
+    void superAdminLockImmediatelyRejectsRecruiterAccessAndRefreshTokens() throws Exception {
+        createRecruiterFixture();
+        HttpResponse<String> recruiterLogin = login();
+        String recruiterAccess = accessToken(recruiterLogin);
+        String recruiterRefresh = recruiterLogin.headers().allValues("Set-Cookie").stream()
+                .filter(value -> value.startsWith("stockflow_refresh="))
+                .findFirst().orElseThrow().split(";", 2)[0].substring("stockflow_refresh=".length());
+        UUID recruiterSession = UUID.fromString(jwtDecoder.decode(recruiterAccess).getClaimAsString("sid"));
+
+        UUID administratorSession = UUID.randomUUID();
+        jdbc.update("INSERT INTO employee_role_assignments(id,employee_id,role_code) VALUES(?,?,'SUPER_ADMIN')",
+                bytes(UUID.randomUUID()), bytes(employeeId));
+        jdbc.update("INSERT INTO authentication_sessions(id,employee_id,authorization_version,created_at,"
+                        + "last_activity_at,absolute_expires_at) VALUES(?,?,0,CURRENT_TIMESTAMP(6),"
+                        + "CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)+INTERVAL 8 HOUR)",
+                bytes(administratorSession), bytes(employeeId));
+        Jwt adminPrincipal = Jwt.withTokenValue("synthetic-admin-token").header("alg", "RS256")
+                .subject(employeeId.toString()).claim("sid", administratorSession.toString())
+                .claim("authorization_version", 0L).build();
+
+        assertThat(currentEmployee(recruiterAccess).statusCode()).isEqualTo(200);
+        employeeManagement.setLocked(adminPrincipal, RECRUITER_ID, true);
+
+        assertThat(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM authentication_sessions WHERE id=?",
+                Boolean.class, bytes(recruiterSession))).isTrue();
+        assertThat(currentEmployee(recruiterAccess).statusCode()).isEqualTo(401);
+        assertThat(postRefresh(recruiterRefresh).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void recruiterActivityRequiresRecentInteractionAndWritesAtMostOncePerMinute() throws Exception {
+        createRecruiterFixture();
+        String token = accessToken(login());
+        UUID sessionId = UUID.fromString(jwtDecoder.decode(token).getClaimAsString("sid"));
+        jdbc.update("UPDATE authentication_sessions SET created_at=CURRENT_TIMESTAMP(6)-INTERVAL 2 MINUTE, "
+                + "last_activity_at=CURRENT_TIMESTAMP(6)-INTERVAL 2 MINUTE WHERE id=?", bytes(sessionId));
+        Instant stale = jdbc.queryForObject("SELECT last_activity_at FROM authentication_sessions WHERE id=?",
+                java.sql.Timestamp.class, bytes(sessionId)).toInstant();
+
+        assertThat(getWithToken("/api/employees/me", token).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT last_activity_at FROM authentication_sessions WHERE id=?",
+                java.sql.Timestamp.class, bytes(sessionId)).toInstant()).isEqualTo(stale);
+
+        // Parallel successful requests share a session, including when the minute cutoff is reached.
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(6)) {
+            for (int round = 0; round < 6; round++) {
+                var start = new java.util.concurrent.CyclicBarrier(6);
+                var calls = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+                for (int n = 0; n < 6; n++) {
+                    calls.add(pool.submit(() -> {
+                        start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                        return getWithActivityToken("/api/employees/me", token).statusCode();
+                    }));
+                }
+                for (var call : calls) assertThat(call.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        }
+        assertThat(getWithActivityToken("/api/employees/me", token).statusCode()).isEqualTo(200);
+        Instant refreshed = jdbc.queryForObject("SELECT last_activity_at FROM authentication_sessions WHERE id=?",
+                java.sql.Timestamp.class, bytes(sessionId)).toInstant();
+        assertThat(refreshed).isAfter(stale);
+        assertThat(getWithActivityToken("/api/employees/me", token).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT last_activity_at FROM authentication_sessions WHERE id=?",
+                java.sql.Timestamp.class, bytes(sessionId)).toInstant()).isEqualTo(refreshed);
+    }
+
+    @Test
+    void recruiterAccountActionsAreBlockedWhileCurrentSessionLogoutRemainsScoped() throws Exception {
+        createRecruiterFixture();
+        HttpResponse<String> firstLogin = login();
+        HttpResponse<String> secondLogin = login();
+        String firstToken = accessToken(firstLogin);
+        String secondToken = accessToken(secondLogin);
+        String secondSession = jwtDecoder.decode(secondToken).getClaimAsString("sid");
+
+        assertThat(getWithToken("/api/auth/sessions", firstToken).statusCode()).isEqualTo(403);
+        assertThat(postWithToken("/api/auth/sessions/" + secondSession, firstToken, true, "DELETE", "").statusCode()).isEqualTo(403);
+        assertThat(postWithToken("/api/auth/logout-all", firstToken, true, "POST", "{}").statusCode()).isEqualTo(403);
+        assertThat(postWithToken("/api/auth/password-change", firstToken, true, "POST",
+                "{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"another unique password phrase\"}").statusCode()).isEqualTo(403);
+        assertThat(postWithToken("/api/settings/preferences/me", firstToken, false, "PUT",
+                "{\"colorScheme\":\"DARK\",\"localeCode\":\"en-IN\",\"expectedVersion\":0}").statusCode()).isEqualTo(403);
+
+        HttpResponse<String> recovery = postPublic("/api/auth/password-reset/requests",
+                "{\"email\":\"" + email + "\"}");
+        assertThat(recovery.statusCode()).isEqualTo(202);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_action_tokens WHERE employee_id=? "
+                + "AND purpose='RESET' AND token_hash IS NOT NULL", Integer.class, bytes(RECRUITER_ID))).isZero();
+
+        String resetToken = tokenSecrets.generate();
+        jdbc.update("INSERT INTO account_action_tokens(employee_id,purpose,token_hash,authorization_version,issued_at,expires_at,window_start,issue_count) "
+                        + "VALUES(?,'RESET',?,0,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)+INTERVAL 15 MINUTE,CURRENT_TIMESTAMP(6),1)",
+                bytes(RECRUITER_ID), tokenSecrets.hash(resetToken));
+        assertThat(postPublic("/api/auth/password-reset", "{\"token\":\"" + resetToken
+                + "\",\"newPassword\":\"another unique password phrase\"}").statusCode()).isEqualTo(400);
+        assertThat(credentials.matchesForActiveUnlockedEmployee(RECRUITER_ID, PASSWORD)).isTrue();
+
+        assertThat(postWithToken("/api/auth/logout", firstToken, true, "POST", "{}").statusCode()).isEqualTo(204);
+        assertThat(currentEmployee(firstToken).statusCode()).isEqualTo(401);
+        assertThat(currentEmployee(secondToken).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM authentication_sessions WHERE employee_id=? "
+                + "AND revoked_at IS NULL", Integer.class, bytes(RECRUITER_ID))).isOne();
+
+        jdbc.update("DELETE FROM employee_credentials WHERE employee_id=?", bytes(RECRUITER_ID));
+        jdbc.update("UPDATE employees SET lifecycle_status='PENDING_ACTIVATION' WHERE id=?", bytes(RECRUITER_ID));
+        HttpResponse<String> activationRequest = postPublic("/api/auth/activation/requests", "{\"email\":\"" + email + "\"}");
+        assertThat(activationRequest.statusCode()).isEqualTo(202);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_action_tokens WHERE employee_id=? "
+                + "AND purpose='ACTIVATION' AND token_hash IS NOT NULL", Integer.class, bytes(RECRUITER_ID))).isZero();
+        String activationToken = tokenSecrets.generate();
+        jdbc.update("INSERT INTO account_action_tokens(employee_id,purpose,token_hash,authorization_version,issued_at,expires_at,window_start,issue_count) "
+                        + "VALUES(?,'ACTIVATION',?,0,CURRENT_TIMESTAMP(6),CURRENT_TIMESTAMP(6)+INTERVAL 24 HOUR,CURRENT_TIMESTAMP(6),1)",
+                bytes(RECRUITER_ID), tokenSecrets.hash(activationToken));
+        assertThat(postActivation(activationToken, "another unique password phrase").statusCode()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT lifecycle_status='PENDING_ACTIVATION' FROM employees WHERE id=?",
+                Boolean.class, bytes(RECRUITER_ID))).isTrue();
+    }
+
+    @Test
+    void recruiterFailedPasswordsStayUnderPerSourceLimitingWithoutAccountLockout() throws Exception {
+        createRecruiterFixture();
+        for (int attempt = 0; attempt < 6; attempt++) assertThat(postLogin("wrong recruiter password", csrfToken).statusCode()).isEqualTo(401);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM employee_login_throttles WHERE employee_id=?", Integer.class,
+                bytes(RECRUITER_ID))).isZero();
+    }
+
+    @Test
+    void configuredRecruiterWithAnyGlobalGrantCannotLogIn() throws Exception {
+        createRecruiterFixture();
+        jdbc.update("INSERT INTO employee_global_grants(id,employee_id,role_code,granted_by) VALUES(?,?,'AUDITOR',?)",
+                bytes(UUID.randomUUID()), bytes(RECRUITER_ID), bytes(employeeId));
+
+        assertThat(postLogin(PASSWORD, csrfToken).statusCode()).isEqualTo(401);
     }
 
     @Test
@@ -588,6 +804,78 @@ class AuthenticationApiHttpIT {
 
     private HttpResponse<String> login() throws Exception {
         return postLogin(PASSWORD, csrfToken);
+    }
+
+    private void createRecruiterFixture() {
+        jdbc.update("DELETE FROM login_ip_windows WHERE ip_hash=?", IpLoginRateLimiter.hashAddress("127.0.0.1"));
+        recruiterEmail = "recruiter-" + RECRUITER_ID + "@stockflow.test";
+        email = recruiterEmail;
+        String code = "SF-REC-" + RECRUITER_ID.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        jdbc.update("INSERT INTO employees (id, employee_code, email, first_name, lifecycle_status) "
+                        + "VALUES (?, ?, ?, 'Synthetic recruiter', 'ACTIVE')",
+                bytes(RECRUITER_ID), code, recruiterEmail);
+        credentials.initializeActiveEmployee(RECRUITER_ID, PASSWORD);
+        jdbc.update("INSERT INTO warehouses(id,warehouse_code,name,lifecycle_status) VALUES(?,?,?,'ACTIVE')",
+                bytes(RECRUITER_WAREHOUSE_ONE), "SF-R1-" + RECRUITER_ID.toString().substring(0, 6).toUpperCase(), "Synthetic Recruiter Warehouse One");
+        jdbc.update("INSERT INTO warehouses(id,warehouse_code,name,lifecycle_status) VALUES(?,?,?,'ACTIVE')",
+                bytes(RECRUITER_WAREHOUSE_TWO), "SF-R2-" + RECRUITER_ID.toString().substring(0, 6).toUpperCase(), "Synthetic Recruiter Warehouse Two");
+        assignAuditor(RECRUITER_WAREHOUSE_ONE);
+        assignAuditor(RECRUITER_WAREHOUSE_TWO);
+    }
+
+    private void assignAuditor(UUID warehouseId) {
+        UUID assignment = UUID.randomUUID();
+        jdbc.update("INSERT INTO employee_warehouse_assignments(id,employee_id,warehouse_id) VALUES(?,?,?)",
+                bytes(assignment), bytes(RECRUITER_ID), bytes(warehouseId));
+        jdbc.update("INSERT INTO employee_role_assignments(id,employee_id,role_code,warehouse_assignment_id,warehouse_id) "
+                        + "VALUES(?,?,'AUDITOR',?,?)",
+                bytes(UUID.randomUUID()), bytes(RECRUITER_ID), bytes(assignment), bytes(warehouseId));
+    }
+
+    private CompletableFuture<HttpResponse<String>> postLoginAsync(String password) {
+        String json = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode()
+                .put("email", email).put("password", password).toString();
+        HttpRequest request = HttpRequest.newBuilder(uri("/api/auth/login"))
+                .header("Content-Type", "application/json").header("Cookie", csrfCookie)
+                .header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build();
+        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> getWithToken(String path, String token) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + token).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> getWithActivityToken(String path, String token) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + token)
+                        .header("X-StockFlow-User-Activity", "true").GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postWithToken(String path, String token, boolean csrfRequired, String method,
+                                                String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + token);
+        if (csrfRequired) request.header("Cookie", csrfCookie).header("X-XSRF-TOKEN", csrfToken);
+        request.header("Content-Type", "application/json");
+        return client.send(request.method(method, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postPublic(String path, String body) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
+                        .header("Cookie", csrfCookie).header("X-XSRF-TOKEN", csrfToken)
+                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postRefresh(String refreshToken) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri("/api/auth/refresh"))
+                        .header("Content-Type", "application/json")
+                        .header("Cookie", csrfCookie + "; stockflow_refresh=" + refreshToken)
+                        .header("X-XSRF-TOKEN", csrfToken)
+                        .POST(HttpRequest.BodyPublishers.ofString("{}", StandardCharsets.UTF_8)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> postLogin(String password, String presentedCsrf) throws Exception {

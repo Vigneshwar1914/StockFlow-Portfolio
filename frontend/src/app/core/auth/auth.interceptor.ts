@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
 import { ToastService } from '../ui/toast.service';
+import { UserActivitySignal } from './user-activity.signal';
 
 export const AUTH_RETRIED = new HttpContextToken<boolean>(() => false);
 
@@ -26,7 +27,9 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const toast = inject(ToastService);
-  const sent = apiRequest(request, auth.accessToken());
+  const activity = inject(UserActivitySignal);
+  const outgoing = apiRequest(request, auth.accessToken());
+  const sent = activity.isRecent() ? outgoing.clone({ setHeaders: { 'X-StockFlow-User-Activity': 'true' } }) : outgoing;
 
   return next(sent).pipe(catchError((error: unknown) => {
     if (error instanceof HttpErrorResponse && error.status === 401 && !isPublicAuthRequest(request.url)
@@ -37,7 +40,10 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
           void router.navigate(['/auth/login']);
           return throwError(() => error);
         }
-        const retry = apiRequest(request.clone({ context: request.context.set(AUTH_RETRIED, true) }), auth.accessToken());
+        const retryRequest = apiRequest(request.clone({ context: request.context.set(AUTH_RETRIED, true) }), auth.accessToken());
+        const retry = activity.isRecent()
+          ? retryRequest.clone({ setHeaders: { 'X-StockFlow-User-Activity': 'true' } })
+          : retryRequest;
         return next(retry);
       }));
     }

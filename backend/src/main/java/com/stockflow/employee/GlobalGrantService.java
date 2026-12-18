@@ -1,6 +1,7 @@
 package com.stockflow.employee;
 
 import com.stockflow.auth.AuthenticationSessionService;
+import com.stockflow.auth.RecruiterAccessPolicy;
 import com.stockflow.auth.SessionRevocationReason;
 import com.stockflow.platform.audit.BusinessAuditService;
 import org.springframework.http.HttpStatus;
@@ -28,15 +29,19 @@ class GlobalGrantService {
     private final AuthenticationSessionService sessions;
     private final AuthorizationService authorization;
     private final BusinessAuditService businessAudit;
+    private final RecruiterAccessPolicy recruiterAccess;
 
     GlobalGrantService(EmployeeAccessStore access, EmployeeRepository employees,
-                       AuthenticationSessionService sessions, AuthorizationService authorization,BusinessAuditService businessAudit) {
+                       AuthenticationSessionService sessions, AuthorizationService authorization,BusinessAuditService businessAudit,
+                       RecruiterAccessPolicy recruiterAccess) {
         this.access=access; this.employees=employees; this.sessions=sessions; this.authorization=authorization; this.businessAudit=businessAudit;
+        this.recruiterAccess=recruiterAccess;
     }
 
     UUID grant(Jwt principal, UUID targetId, Role role, String reason) {
         UUID actor=authorizeRecentSuperAdmin(principal);
         if (actor.equals(targetId)) throw denied();
+        if (recruiterAccess.isConfiguredRecruiter(targetId)) throw conflict("The recruiter account cannot receive global role grants.");
         if (role==null || role==Role.SUPER_ADMIN || role==Role.WAREHOUSE_STAFF) throw new IllegalArgumentException("Role is not eligible for an organization-wide grant.");
         Employee target=employees.findForCredentialWrite(targetId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Employee not found."));
         if(target.getLifecycleStatus()!=ACTIVE || target.isAccountLocked()) throw conflict("Only active, unlocked employees may receive global grants.");

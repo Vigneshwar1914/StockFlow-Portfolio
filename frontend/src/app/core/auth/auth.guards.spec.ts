@@ -2,10 +2,22 @@ import { ActivatedRouteSnapshot, CanActivateFn, CanMatchFn, RedirectCommand, Rou
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, Observable, of } from 'rxjs';
 import { AuthService } from './auth.service';
-import { authenticatedGuard, employeeAdminGuard, guestOnlyGuard, moduleNavigationGuard, supplierManageGuard, supplierReadGuard, inventoryReadGuard, warehouseManageGuard } from './auth.guards';
+import { accountActionsGuard, authenticatedGuard, employeeAdminGuard, guestOnlyGuard, moduleNavigationGuard, supplierManageGuard, supplierReadGuard, inventoryReadGuard, warehouseManageGuard } from './auth.guards';
 import { GlobalCapability } from './auth.models';
 
 describe('authentication route guards', () => {
+  it('blocks restricted identities from account pages while keeping other employees eligible', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([]),
+      { provide: AuthService, useValue: { currentEmployee: () => ({ restrictedAccount: true }) } }] });
+    expect(TestBed.runInInjectionContext(() => accountActionsGuard({} as ActivatedRouteSnapshot, {} as RouterStateSnapshot)))
+      .toBeInstanceOf(UrlTree);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideRouter([]),
+      { provide: AuthService, useValue: { currentEmployee: () => ({ restrictedAccount: false }) } }] });
+    expect(TestBed.runInInjectionContext(() => accountActionsGuard({} as ActivatedRouteSnapshot, {} as RouterStateSnapshot)))
+      .toBe(true);
+  });
+
   it('redirects protected routes to login with a safe return path when refresh is rejected', async () => {
     const restoreSession = vi.fn(() => of(false));
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AuthService, useValue: { restoreSession, accessToken: () => null } }] });

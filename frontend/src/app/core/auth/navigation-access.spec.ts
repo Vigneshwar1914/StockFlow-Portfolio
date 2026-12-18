@@ -1,4 +1,4 @@
-import { canOpenModule, navigationForRoles } from './navigation-access';
+import { canOpenModule, navigationForEmployee, navigationForRoles } from './navigation-access';
 
 describe('navigationForRoles', () => {
   it('shows only modules available to the current backend role grants', () => {
@@ -44,5 +44,17 @@ describe('navigationForRoles', () => {
     const groups = navigationForRoles([], ['CATALOGUE_READ', 'COMMERCIAL_READ']);
     expect(groups.flatMap((group) => group.items.map((item) => item.label))).toContain('Suppliers');
     expect(navigationForRoles([], ['COMMERCIAL_READ']).flatMap((group) => group.items.map((item) => item.label))).not.toContain('Suppliers');
+  });
+
+  it('hides account settings for the specifically restricted shared identity', () => {
+    const groups = navigationForEmployee({
+      id: 'recruiter-uuid', employeeCode: 'SYN-REC', email: 'synthetic@example.test', firstName: null,
+      lastName: null, roles: [{ role: 'AUDITOR', warehouseId: 'warehouse-1' }], restrictedAccount: true,
+    });
+    expect(groups.flatMap(group => group.items.map(item => item.label))).not.toContain('Settings');
+    expect(navigationForEmployee({
+      id: 'employee-uuid', employeeCode: 'SYN-AUD', email: 'auditor@example.test', firstName: null,
+      lastName: null, roles: [{ role: 'AUDITOR', warehouseId: 'warehouse-1' }],
+    }).flatMap(group => group.items.map(item => item.label))).toContain('Settings');
   });
 });

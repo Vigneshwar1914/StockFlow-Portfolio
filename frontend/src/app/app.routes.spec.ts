@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { provideRouter, Router } from '@angular/router';
 import { routes } from './app.routes';
 import { AuthService } from './core/auth/auth.service';
-import { employeeAdminGuard, supplierReadGuard } from './core/auth/auth.guards';
+import { accountActionsGuard, employeeAdminGuard, supplierReadGuard } from './core/auth/auth.guards';
 import { ModulePlaceholderComponent } from './shared/module-placeholder.component';
 import { SupplierDetailsComponent } from './features/suppliers/supplier-details.component';
 
@@ -60,11 +60,19 @@ describe('supplier route authorization', () => {
 });
 
 describe('UI.16 route authorization', () => {
-  it('protects audit history with the global administrator guard and leaves self preferences available to authenticated users', () => {
+  it('protects audit history and gates account settings and password changes by account policy', () => {
     const children = routes.find((route) => route.path === '')?.children ?? [];
     const audit = children.find((route) => route.path === 'audit');
     const settings = children.find((route) => route.path === 'settings');
+    const changePassword = children.find((route) => route.path === 'change-password');
     expect(audit?.canActivate).toContain(employeeAdminGuard);
-    expect(settings?.canActivate).toBeUndefined();
+    expect(settings?.canActivate).toContain(accountActionsGuard);
+    expect(changePassword?.canActivate).toContain(accountActionsGuard);
+  });
+
+  it('adds direct navigation guards to account settings and password changes', () => {
+    const children = routes.find((route) => route.path === '')?.children ?? [];
+    expect(children.find((route) => route.path === 'settings')?.canActivate?.length).toBeGreaterThan(0);
+    expect(children.find((route) => route.path === 'change-password')?.canActivate?.length).toBeGreaterThan(0);
   });
 });

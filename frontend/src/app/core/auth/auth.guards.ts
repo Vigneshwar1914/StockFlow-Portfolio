@@ -21,6 +21,11 @@ export const employeeAdminGuard: CanActivateFn = () => {
   return isGlobalSuperAdmin(auth.currentEmployee()) ? true : inject(Router).createUrlTree(['/dashboard']);
 };
 
+export const accountActionsGuard: CanActivateFn = () => {
+  const employee = inject(AuthService).currentEmployee();
+  return employee?.restrictedAccount ? inject(Router).createUrlTree(['/dashboard']) : true;
+};
+
 export const guestOnlyGuard: CanMatchFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);

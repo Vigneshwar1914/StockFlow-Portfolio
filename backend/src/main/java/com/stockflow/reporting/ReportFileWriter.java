@@ -62,7 +62,7 @@ final class ReportFileWriter {
         List<String> sourceHeaders = headers;
         List<List<String>> sourceRows = rows;
         List<Integer> visibleColumns = java.util.stream.IntStream.range(0, sourceHeaders.size()).boxed()
-                .filter(index -> !technicalIdentifier(sourceHeaders.get(index))).toList();
+                .filter(index -> !technicalIdentifier(metadata.reportTitle(), sourceHeaders.get(index))).toList();
         if (!visibleColumns.isEmpty() && visibleColumns.size() != headers.size()) {
             headers = visibleColumns.stream().map(sourceHeaders::get).toList();
             rows = sourceRows.stream().map(row -> visibleColumns.stream()
@@ -77,6 +77,9 @@ final class ReportFileWriter {
 
         List<PDPage> pages = new ArrayList<>();
         try (PDDocument document = new PDDocument()) {
+            document.getDocumentInformation().setTitle(metadata.reportTitle());
+            document.getDocumentInformation().setAuthor("StockFlow");
+            document.getDocumentInformation().setSubject(metadata.filters());
             List<Float> widths = pdfColumnWidths(headers, rows, pageSize.getWidth() - MARGIN * 2, regular, metadata.timeZone());
             int rowIndex = 0;
             do {
@@ -121,6 +124,15 @@ final class ReportFileWriter {
 
     static byte[] xlsx(Metadata metadata, List<String> headers, List<List<String>> rows) {
         if (headers.isEmpty()) throw new IllegalArgumentException("A report needs at least one column.");
+        List<String> sourceHeaders = headers;
+        List<List<String>> sourceRows = rows;
+        List<Integer> visibleColumns = java.util.stream.IntStream.range(0, sourceHeaders.size()).boxed()
+                .filter(index -> !technicalIdentifier(metadata.reportTitle(), sourceHeaders.get(index))).toList();
+        if (!visibleColumns.isEmpty() && visibleColumns.size() != sourceHeaders.size()) {
+            headers = visibleColumns.stream().map(sourceHeaders::get).toList();
+            rows = sourceRows.stream().map(row -> visibleColumns.stream()
+                    .map(index -> index < row.size() ? row.get(index) : "").toList()).toList();
+        }
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
             POIXMLProperties.CoreProperties properties = workbook.getProperties().getCoreProperties();
             properties.setTitle(metadata.reportTitle());
@@ -140,8 +152,9 @@ final class ReportFileWriter {
                 cursor.insertAttributeWithValue("xfId", "0");
                 cursor.insertAttributeWithValue("builtinId", "0");
             }
-            List<Integer> order = java.util.stream.IntStream.range(0, headers.size()).boxed()
-                    .sorted(java.util.Comparator.comparing(index -> headers.get(index).equals("id") || headers.get(index).endsWith("_id")))
+            List<String> outputHeaders = headers;
+            List<Integer> order = java.util.stream.IntStream.range(0, outputHeaders.size()).boxed()
+                    .sorted(java.util.Comparator.comparing(index -> outputHeaders.get(index).equals("id") || outputHeaders.get(index).endsWith("_id")))
                     .toList();
             int columnCount = headers.size();
             Row brand = sheet.createRow(0);
@@ -285,7 +298,8 @@ final class ReportFileWriter {
         return y - height;
     }
 
-    private static boolean technicalIdentifier(String header) {
+    private static boolean technicalIdentifier(String reportTitle, String header) {
+        if (header.equals("id") && reportTitle.equals("Stock Movement Report")) return false;
         return header.equals("id") || header.endsWith("_id");
     }
 

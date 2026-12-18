@@ -58,7 +58,11 @@ export function navigationForRoles(roleCodes: readonly string[], globalCapabilit
 export function navigationForEmployee(employee: CurrentEmployee | null): NavigationGroup[] {
   const roles = employee?.roles.filter(scope => scope.role === 'SUPER_ADMIN'
     ? scope.warehouseId === null : !!scope.warehouseId).map(scope => scope.role) ?? [];
-  return navigationForRoles(roles, employee?.globalCapabilities);
+  const groups = navigationForRoles(roles, employee?.globalCapabilities);
+  return employee?.restrictedAccount
+    ? groups.map(group => ({ ...group, items: group.items.filter(item => item.path !== '/settings') }))
+      .filter(group => group.items.length > 0)
+    : groups;
 }
 
 export function canOpenModule(roleCodes: readonly string[], module: string, globalCapabilities: readonly GlobalCapability[] = []): boolean {

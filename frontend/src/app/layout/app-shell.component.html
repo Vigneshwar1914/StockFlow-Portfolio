@@ -53,7 +53,7 @@
       @if (profileOpen()) {
         <section class="floating-panel profile-panel" aria-label="User menu">
           <div class="profile-summary"><span class="avatar">{{ initials() }}</span><div><strong>{{ displayName() }}</strong><small>{{ auth.currentEmployee()?.email }}</small></div></div>
-          <a routerLink="/change-password" (click)="closePanels()"><span class="material-symbols-outlined" aria-hidden="true">key</span>Change password</a>
+          @if (!auth.currentEmployee()?.restrictedAccount) { <a routerLink="/change-password" (click)="closePanels()"><span class="material-symbols-outlined" aria-hidden="true">key</span>Change password</a> }
           <button type="button" (click)="logout()"><span class="material-symbols-outlined" aria-hidden="true">logout</span>Sign out</button>
         </section>
       }
